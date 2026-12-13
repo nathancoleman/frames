@@ -1,6 +1,7 @@
 // Command frame-agent is the program that runs on a photo frame: it draws to the
 // framebuffer, reads the touchscreen, runs Wi-Fi and the setup hotspot itself, and shows the
-// household's photos from the Frames server. --dev runs it on a Mac with a browser preview.
+// household's photos from the Frames server. --dev runs it on a Mac with a browser preview;
+// --tv runs it inside the Android TV app (tv/), which shows the preview's /kiosk page.
 package main
 
 import (
@@ -46,6 +47,8 @@ func main() {
 	}
 	var (
 		dev         = flag.Bool("dev", false, "development backends: browser preview display and touch, fake Wi-Fi, no clock setting")
+		tv          = flag.Bool("tv", false, "Android TV app: preview display on 127.0.0.1 (shown by the app's WebView at /kiosk), network run by Android, no Wi-Fi, setup API or clock setting")
+		modelFlag   = flag.String("model", "", "model reported in hello (default: the device's; the TV app passes \"Android TV (<manufacturer> <model>)\")")
 		server      = flag.String("server", "https://frames.nathancoleman.dev", "Frames server (plain http only for localhost)")
 		dataDir     = flag.String("data", defData, "data directory: identity, saved Wi-Fi, state, events, photo cache")
 		caFile      = flag.String("ca-file", "", "PEM roots to trust instead of the embedded ISRG Root X1/X2 (development)")
@@ -80,14 +83,26 @@ func main() {
 		tz          = flag.String("tz", "", "time zone for the night window (default: $TZ, persist.sys.timezone, system)")
 		shuffle     = flag.Bool("shuffle", true, "shuffle the playlist")
 		crossfade   = flag.Bool("crossfade", true, "crossfade between photos if the display is fast enough")
-		previewAddr = flag.String("preview-addr", "localhost:8098", "--dev preview page")
-		devSize     = flag.String("dev-size", "1280x800", "--dev screen size")
+		previewAddr = flag.String("preview-addr", "", "--dev/--tv preview page (default localhost:8098; --tv: 127.0.0.1:8098, loopback only)")
+		devSize     = flag.String("dev-size", "1280x800", "--dev/--tv screen size")
 		showVersion = flag.Bool("version", false, "print the version and exit")
 	)
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
 		return
+	}
+	if *dev && *tv {
+		must(fmt.Errorf("--dev and --tv don't go together"))
+	}
+	if *previewAddr == "" {
+		*previewAddr = "localhost:8098"
+		if *tv {
+			*previewAddr = "127.0.0.1:8098"
+		}
+	}
+	if *tv {
+		must(loopbackOnly(*previewAddr))
 	}
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	logf := log.Printf
@@ -122,14 +137,31 @@ func main() {
 		contacts <-chan touch.Contact
 		sensor   motion.Sensor
 		radio    wifi.WiFi
-		model    = sysinfo.Model()
+		model    string
 		syncTime func(context.Context) error
 	)
-	if *dev {
-		var w, h int
-		if _, err := fmt.Sscanf(*devSize, "%dx%d", &w, &h); err != nil {
-			must(fmt.Errorf("--dev-size: %v", err))
+	if *tv {
+		// Android runs the network; the app shows the preview's /kiosk page full screen and
+		// turns remote keys into /touch presses. No motion sensor, no setup API, no SNTP.
+		w, h, err := parseSize(*devSize)
+		must(err)
+		prev := display.NewPreview(w, h)
+		ch := make(chan touch.Contact, 16)
+		prev.OnPointer = func(x, y int, down bool) {
+			select {
+			case ch <- touch.Contact{Down: down, X: x, Y: y, Time: time.Now()}:
+			default:
+			}
 		}
+		must(prev.Listen(*previewAddr))
+		logf("kiosk: http://%s/kiosk (%dx%d)", prev.Addr(), w, h)
+		disp, contacts = prev, ch
+		model = tvModel(*modelFlag, sysinfo.Getprop)
+		*setupAddr = ""
+		must(writePID(filepath.Join(*dataDir, "agent.pid")))
+	} else if *dev {
+		w, h, err := parseSize(*devSize)
+		must(err)
 		prev := display.NewPreview(w, h)
 		ch := make(chan touch.Contact, 16)
 		prev.OnPointer = func(x, y int, down bool) {
@@ -144,11 +176,12 @@ func main() {
 		logf("preview: http://%s", *previewAddr)
 		disp, contacts, sensor = prev, ch, fake
 		radio = wifi.NewFake()
-		model = "dev frame (" + model + ")"
+		model = "dev frame (" + sysinfo.Model() + ")"
 		if *setupAddr == "" {
 			*setupAddr = "127.0.0.1:8080"
 		}
 	} else {
+		model = sysinfo.Model()
 		fb, err := display.OpenFramebuffer(*fbPath, rot, logf)
 		must(err)
 		disp = fb
@@ -226,9 +259,13 @@ func main() {
 		return c.Close()
 	}
 
+	if *modelFlag != "" {
+		model = *modelFlag
+	}
 	hotspotPass := store.HotspotPassphrase()
 	pcfg := provision.DefaultConfig()
 	pcfg.HotspotSSID, pcfg.HotspotPass = id.HotspotSSID(), hotspotPass
+	pcfg.Managed = *tv
 	prov := provision.New(pcfg, radio, st, clock.Real{}, checkInternet, logf)
 
 	a := agent.New(agent.Config{
@@ -236,12 +273,54 @@ func main() {
 		Prov: prov, API: client, Events: events.Open(filepath.Join(*dataDir, "events.json"), 200),
 		Model: model, Version: version, Loc: loc, Shuffle: *shuffle, PortraitRotation: pRot,
 		Crossfade: *crossfade, SetupAddr: *setupAddr, HotspotSSID: id.HotspotSSID(), HotspotPass: hotspotPass,
-		SyncTime: syncTime, Logf: logf,
+		SyncTime: syncTime, TV: *tv, Logf: logf,
 	})
 	if err := a.Run(ctx); err != nil && ctx.Err() == nil {
 		log.Fatal(err)
 	}
 	disp.Close()
+}
+
+func parseSize(s string) (int, int, error) {
+	var w, h int
+	if _, err := fmt.Sscanf(s, "%dx%d", &w, &h); err != nil || w < 16 || h < 16 || w > 2048 || h > 2048 {
+		return 0, 0, fmt.Errorf("--dev-size %q: want WxH, each 16–2048", s)
+	}
+	return w, h, nil
+}
+
+// loopbackOnly refuses a --tv preview address other apps on the network could reach: the
+// preview takes touches.
+func loopbackOnly(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("--preview-addr %q: %v", addr, err)
+	}
+	if host == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("--preview-addr %q: --tv serves the preview on loopback only", addr)
+}
+
+// tvModel is the hello model on Android TV: the app's --model, else built from the system
+// properties.
+func tvModel(flagValue string, getprop func(string) string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	m := strings.TrimSpace(getprop("ro.product.manufacturer") + " " + getprop("ro.product.model"))
+	if m == "" {
+		return "Android TV"
+	}
+	return "Android TV (" + m + ")"
+}
+
+// writePID records this process so the TV app can stop a copy that outlived it.
+func writePID(path string) error {
+	return os.WriteFile(path, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0o600)
 }
 
 func must(err error) {

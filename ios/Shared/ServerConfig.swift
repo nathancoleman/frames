@@ -17,21 +17,25 @@ enum ServerConfig {
     #if DEBUG
     private static let overrideKey = "FRAMES_SERVER"
 
+    /// A launch argument or environment value wins and is remembered in the app group, so tapping
+    /// the icon later (and the share extension) keeps using it. Pass `production` to forget it.
     private static var debugOverride: URL? {
         let shared = UserDefaults(suiteName: appGroup)
-        let candidates = [
+        let given = [
             ProcessInfo.processInfo.environment[overrideKey],
-            UserDefaults.standard.string(forKey: overrideKey),
-        ]
-        if let value = candidates.compactMap({ $0 }).first(where: { !$0.isEmpty }), let url = URL(string: value) {
-            shared?.set(value, forKey: overrideKey)
-            return url
+            UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[overrideKey] as? String,
+        ].compactMap { $0 }.first { !$0.isEmpty }
+        if let given {
+            if given == "production" {
+                shared?.removeObject(forKey: overrideKey)
+                return nil
+            }
+            if let url = URL(string: given) {
+                shared?.set(given, forKey: overrideKey)
+                return url
+            }
         }
-        if Bundle.main.bundlePath.hasSuffix(".appex"), let value = shared?.string(forKey: overrideKey) {
-            return URL(string: value)
-        }
-        shared?.removeObject(forKey: overrideKey)
-        return nil
+        return shared?.string(forKey: overrideKey).flatMap(URL.init(string:))
     }
     #endif
 }

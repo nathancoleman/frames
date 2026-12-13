@@ -5,3 +5,7 @@ xcuserdata/
 # Firmware backups and device dumps hold Wi-Fi passwords and serials; keep them out of git.
 backups/
 diagnostics/
+# Android TV app: build output and any locally generated signing key.
+tv/build/
+tv/*.keystore
+tv/*.jks

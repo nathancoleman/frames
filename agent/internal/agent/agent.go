@@ -56,6 +56,10 @@ type Config struct {
 	SyncTime func(context.Context) error
 	// HoldFor is the press that opens the Wi-Fi reset screen (10 s).
 	HoldFor time.Duration
+	// TV is a device that is already online with its network run by the OS (Android TV, with
+	// a managed provision.Machine): the unclaimed screen shows the no-hotspot QR code, and
+	// there is no Wi-Fi reset screen.
+	TV bool
 	Logf    func(string, ...any)
 }
 
@@ -152,6 +156,10 @@ func (a *Agent) Run(ctx context.Context) error {
 		go runGestures(ctx, g, a.cfg.Contacts, a.gestCh)
 	}
 	go a.downloader(ctx)
+	// Take the status before Start: a machine that goes online at once (managed, on a TV)
+	// could otherwise change mode before we look, and the change would never reach
+	// onProvChange.
+	a.prov = a.cfg.Prov.Status()
 	a.cfg.Prov.Start()
 
 	var moved <-chan struct{}
@@ -160,7 +168,6 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	a.prov = a.cfg.Prov.Status()
 	a.render()
 	for {
 		select {
@@ -583,6 +590,9 @@ func (a *Agent) onGesture(g touch.Event) {
 	r := a.rotation()
 	lw, lh := a.logicalSize(r)
 	x, _ := r.FromPanel(g.X, g.Y, lw, lh)
+	if g.Kind == touch.Hold && a.cfg.TV {
+		return // no Wi-Fi to reset
+	}
 	if g.Kind == touch.Hold {
 		a.logf("hold: Wi-Fi reset screen")
 		a.resetUntil = time.Now().Add(30 * time.Second)
@@ -749,6 +759,12 @@ func (a *Agent) render() {
 	case a.prov.Mode == provision.Starting || a.claimed == nil:
 		rot = setupR
 		sig, draw = "connecting", func() *image.RGBA { return render.Message(sw, sh, "Connecting…", "", true) }
+	case a.cfg.TV: // online, not claimed
+		rot = setupR
+		qr, foot := a.setupQR(false), "Frame "+a.cfg.Identity.FrameID
+		sig, draw = "unclaimed", func() *image.RGBA {
+			return render.ClaimTV(sw, sh, qr, "Scan with the Frames app to add this TV", foot)
+		}
 	default: // online, not claimed
 		rot = setupR
 		s := render.SetupScreen{QR: a.setupQR(false), Title: "Online. Finish on your iPhone.", Body: "Name this frame in the Frames app. To add it again later, scan this code.", Foot: a.cfg.HotspotSSID}

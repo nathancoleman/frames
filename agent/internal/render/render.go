@@ -319,6 +319,46 @@ func Setup(w, h int, s SetupScreen) *image.RGBA {
 	return c.RGBA
 }
 
+// ClaimTV is the unclaimed screen on a TV, which is already online and has no hotspot: the
+// QR code on the left and one line of instructions on the right, sized to be read and scanned
+// from the sofa. foot (the frame id) sits under the title in small grey type.
+func ClaimTV(w, h int, qrText, title, foot string) *image.RGBA {
+	c := NewCanvas(w, h, Screen)
+	qrSide := min(c.px(190), h*6/10)
+	gap := c.px(40)
+	textW := min(c.px(300), w-qrSide-gap-2*c.px(40))
+	if h > w { // portrait: stack them
+		textW = w - 2*c.px(30)
+	}
+	tb := c.layout(Text{title, medium, 28, White}, textW, 14)
+	fb := c.layout(Text{foot, mono, 13, Muted}, textW, 0)
+	textH := tb.height() + fb.height()
+	if foot == "" {
+		textH = tb.height() - tb.gap
+	}
+	tw := max(tb.width(), fb.width())
+	if h > w {
+		total := qrSide + gap + textH
+		y := (h - total) / 2
+		c.QR(qrText, (w-qrSide)/2, y, qrSide)
+		y = c.drawBlock(tb, (w-textW)/2, y+qrSide+gap, textW, true)
+		if foot != "" {
+			c.drawBlock(fb, (w-textW)/2, y, textW, true)
+		}
+		return c.RGBA
+	}
+	rowW := qrSide + gap + tw
+	x := (w - rowW) / 2
+	y := (h - qrSide) / 2
+	c.QR(qrText, x, y, qrSide)
+	ty := y + (qrSide-textH)/2
+	ty = c.drawBlock(tb, x+qrSide+gap, ty, tw, false)
+	if foot != "" {
+		c.drawBlock(fb, x+qrSide+gap, ty, tw, false)
+	}
+	return c.RGBA
+}
+
 // Message is the centred message with a spinner ("Phone connected…", "Joining…").
 func Message(w, h int, text, sub string, spin bool) *image.RGBA {
 	c := NewCanvas(w, h, Screen)

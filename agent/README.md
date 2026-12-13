@@ -137,6 +137,8 @@ make test       # go vet (mac + linux/arm), go test ./..., and the armv7 cross-b
 | Flag | Default | |
 | --- | --- | --- |
 | `--dev` | off | browser preview, fake Wi-Fi, no clock setting |
+| `--tv` | off | inside the Android TV app (`../tv`): preview display on loopback only (the app shows `/kiosk`), network run by Android (no Wi-Fi, hotspot or setup API), no clock setting, no Wi-Fi reset; unclaimed screen shows `frames://setup?id=…&key=…`; writes `<data>/agent.pid` |
+| `--model` | device's | model in hello; the TV app passes `Android TV (<manufacturer> <model>)` |
 | `--server` | `https://frames.nathancoleman.dev` | http only for localhost |
 | `--data` | `/data/frames` (Linux), `./devdata` | identity, wifi, state, events, cache |
 | `--ca-file` | | PEM roots instead of the embedded ISRG roots |
@@ -160,7 +162,7 @@ make test       # go vet (mac + linux/arm), go test ./..., and the armv7 cross-b
 | `--dns` | `1.1.1.1,8.8.8.8` | if the DHCP lease has no DNS |
 | `--tz` | `$TZ`, `persist.sys.timezone` | for the night window (zone data is embedded) |
 | `--shuffle`, `--crossfade` | on | crossfade turns itself off if one frame write takes > 40 ms |
-| `--preview-addr`, `--dev-size` | `localhost:8098`, `1280x800` | dev only |
+| `--preview-addr`, `--dev-size` | `localhost:8098` (`--tv`: `127.0.0.1:8098`), `1280x800` | `--dev`/`--tv` only. `/` is the preview page, `/kiosk` the screen alone (full-bleed on black, preloads each frame and skips stale ones) |
 
 ## Install on a frame
 

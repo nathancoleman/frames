@@ -53,6 +53,9 @@ type Config struct {
 	PhoneActive    time.Duration // skip retries if the phone was active this recently
 	OfflineGrace   time.Duration // ONLINE → SETUP after this long without Wi-Fi
 	Poll           time.Duration // how often ONLINE checks the link
+	// Managed is for a device whose network the OS runs (Android TV): the machine goes
+	// straight to ONLINE and stays there. It never scans, joins, starts the hotspot or forgets.
+	Managed bool
 }
 
 func DefaultConfig() Config {
@@ -153,6 +156,11 @@ func (m *Machine) NotePhoneActivity() {
 
 // Start decides between joining the saved network and setup.
 func (m *Machine) Start() {
+	if m.cfg.Managed {
+		gen := m.currentGen()
+		m.clock.AfterFunc(0, func() { m.goOnline(gen) })
+		return
+	}
 	saved := m.creds.LoadWiFi()
 	if saved == nil {
 		m.clock.AfterFunc(0, func() { m.enterSetup("", m.currentGen()) })
@@ -308,7 +316,9 @@ func (m *Machine) goOnline(gen int) {
 	}
 	g := m.setModeLocked(Online, "")
 	m.offlineSince = time.Time{}
-	m.pollTimer = m.clock.AfterFunc(m.cfg.Poll, func() { m.poll(g) })
+	if !m.cfg.Managed {
+		m.pollTimer = m.clock.AfterFunc(m.cfg.Poll, func() { m.poll(g) })
+	}
 	m.mu.Unlock()
 	m.logf("online")
 	m.notify()
@@ -341,6 +351,9 @@ func (m *Machine) poll(gen int) {
 // Submit takes credentials from the phone. It answers at once; the hotspot drops after the
 // handoff delay so the reply gets out.
 func (m *Machine) Submit(ssid, password string) error {
+	if m.cfg.Managed {
+		return &RequestError{409, "this device's network is managed by its OS"}
+	}
 	if ssid == "" || len(ssid) > 32 || !utf8.ValidString(ssid) {
 		return &RequestError{400, "ssid must be 1–32 bytes"}
 	}
@@ -384,6 +397,10 @@ func (m *Machine) Submit(ssid, password string) error {
 
 // ForceSetup forgets the saved network and goes back to setup (the on-screen reset).
 func (m *Machine) ForceSetup() {
+	if m.cfg.Managed {
+		m.logf("network is managed by the OS; ignoring the Wi-Fi reset")
+		return
+	}
 	m.creds.ForgetWiFi()
 	if err := m.wifi.Forget(); err != nil {
 		m.logf("forget: %v", err)

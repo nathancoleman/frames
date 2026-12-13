@@ -2,6 +2,8 @@ package display
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -16,6 +18,9 @@ import (
 type Preview struct {
 	w, h int
 
+	// boot tells this process's frames apart from an earlier one's, whose seq also started at 1.
+	boot string
+
 	mu      sync.Mutex
 	png     []byte
 	seq     int
@@ -28,11 +33,14 @@ type Preview struct {
 	// OnMove is called by the page's "Pick up the frame" button.
 	OnMove func()
 
-	srv *http.Server
+	srv  *http.Server
+	addr string
 }
 
 func NewPreview(w, h int) *Preview {
-	return &Preview{w: w, h: h, on: true, subs: map[chan string]struct{}{}, encoder: png.Encoder{CompressionLevel: png.BestSpeed}}
+	b := make([]byte, 4)
+	rand.Read(b)
+	return &Preview{w: w, h: h, boot: hex.EncodeToString(b), on: true, subs: map[chan string]struct{}{}, encoder: png.Encoder{CompressionLevel: png.BestSpeed}}
 }
 
 // Listen serves the preview on addr (localhost:8098).
@@ -41,10 +49,16 @@ func (p *Preview) Listen(addr string) error {
 	if err != nil {
 		return err
 	}
+	p.addr = ln.Addr().String()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, previewPage, p.w, p.h)
+	})
+	mux.HandleFunc("GET /kiosk", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprint(w, kioskPage)
 	})
 	mux.HandleFunc("GET /frame.png", func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
@@ -109,8 +123,11 @@ func (p *Preview) Listen(addr string) error {
 	return nil
 }
 
+// Addr is the address the preview listens on, once Listen has returned.
+func (p *Preview) Addr() string { return p.addr }
+
 func (p *Preview) stateLocked() string {
-	b, _ := json.Marshal(map[string]any{"seq": p.seq, "on": p.on})
+	b, _ := json.Marshal(map[string]any{"boot": p.boot, "seq": p.seq, "on": p.on})
 	return string(b)
 }
 
@@ -178,4 +195,35 @@ s.addEventListener('mousedown',e=>{pressed=true;send(e,true)});
 window.addEventListener('mouseup',e=>{if(pressed){pressed=false;send(e,false)}});
 document.getElementById('move').onclick=()=>fetch('/move',{method:'POST'});
 new EventSource('/events').onmessage=m=>{const st=JSON.parse(m.data);img.src='/frame.png?n='+st.seq;off.style.display=st.on?'none':'flex'};
+</script></body></html>`
+
+// kioskPage is the screen alone, for a TV's WebView: full-bleed on black, no chrome. Each new
+// frame is loaded and decoded into the hidden <img>, then the two swap, so nothing flickers.
+// While one loads, further updates only move the target, so a burst of crossfade frames
+// collapses into the latest one instead of queueing up.
+const kioskPage = `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Frame</title>
+<style>
+html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden;cursor:none}
+img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;visibility:hidden}
+img.on{visibility:visible}
+#off{position:absolute;inset:0;background:#000;display:none}
+</style></head><body><img id="a" alt=""><img id="b" alt=""><div id="off"></div>
+<script>
+const imgs=[document.getElementById('a'),document.getElementById('b')],off=document.getElementById('off');
+let front=0,busy=false,want=null,shown=null;
+function next(){
+  if(busy||want===null||want===shown)return;
+  busy=true;
+  const key=want,back=imgs[1-front];
+  const swap=()=>{back.classList.add('on');imgs[front].classList.remove('on');front=1-front;shown=key;busy=false;next()};
+  back.onload=()=>{back.decode?back.decode().then(swap,swap):swap()};
+  back.onerror=()=>{busy=false;setTimeout(next,500)};
+  back.src='/frame.png?k='+encodeURIComponent(key);
+}
+function connect(){
+  const es=new EventSource('/events');
+  es.onmessage=m=>{const st=JSON.parse(m.data);off.style.display=st.on?'none':'block';want=st.boot+'.'+st.seq;next()};
+}
+connect();
 </script></body></html>`

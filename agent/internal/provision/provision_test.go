@@ -224,3 +224,48 @@ func TestHotspotFailure(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 }
+
+// Managed (Android TV): straight to ONLINE without touching Wi-Fi, and it stays there.
+func TestManagedGoesOnlineAndStays(t *testing.T) {
+	st, _ := store.Open(t.TempDir())
+	w := wifi.NewFake()
+	w.SetConnected(false) // Connected is never consulted
+	clk := clock.NewFake(time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
+	cfg := DefaultConfig()
+	cfg.Managed = true
+	m := New(cfg, w, st, clk, func(context.Context) error { return errors.New("never called") }, t.Logf)
+	m.Start()
+	clk.Advance(0)
+	if m.Status().Mode != Online {
+		t.Fatalf("mode %s, want online", m.Status().Mode)
+	}
+	clk.Advance(time.Hour)
+	if m.Status().Mode != Online {
+		t.Fatalf("mode %s after an hour, want online", m.Status().Mode)
+	}
+	m.ForceSetup()
+	clk.Advance(time.Minute)
+	var re *RequestError
+	if err := m.Submit("Coleman Home", "password1"); !errors.As(err, &re) || re.Status != 409 {
+		t.Fatalf("submit: %v", err)
+	}
+	if m.Status().Mode != Online || len(w.Log) != 0 {
+		t.Fatalf("mode %s, wifi log %v", m.Status().Mode, w.Log)
+	}
+}
+
+// A managed machine needs no WiFi backend at all.
+func TestManagedWithoutWiFi(t *testing.T) {
+	st, _ := store.Open(t.TempDir())
+	clk := clock.NewFake(time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC))
+	cfg := DefaultConfig()
+	cfg.Managed = true
+	m := New(cfg, nil, st, clk, nil, t.Logf)
+	m.Start()
+	clk.Advance(0)
+	m.ForceSetup()
+	clk.Advance(time.Hour)
+	if m.Status().Mode != Online {
+		t.Fatalf("mode %s", m.Status().Mode)
+	}
+}

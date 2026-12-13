@@ -40,6 +40,9 @@ type fakeServer struct {
 	events   []events.Event
 	done     []string
 	photoReq []string
+	// wantW×wantH is the screen hello must report (1280×800 unless set).
+	wantW, wantH int
+	lastHello    api.Hello
 }
 
 var photoColors = map[string]color.RGBA{
@@ -72,11 +75,16 @@ func (s *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/frame/v1/hello" {
 		var h api.Hello
 		json.NewDecoder(r.Body).Decode(&h)
-		if h.FrameID != s.frame || h.Secret != s.secret || len(h.ClaimKeyHash) != 64 || h.Screen.Width != 1280 || h.Screen.Height != 800 || h.Version != "test" {
+		ww, wh := 1280, 800
+		if s.wantW > 0 {
+			ww, wh = s.wantW, s.wantH
+		}
+		if h.FrameID != s.frame || h.Secret != s.secret || len(h.ClaimKeyHash) != 64 || h.Screen.Width != ww || h.Screen.Height != wh || h.Version != "test" {
 			s.t.Errorf("bad hello %+v", h)
 		}
 		s.mu.Lock()
 		s.hellos++
+		s.lastHello = h
 		claimed := s.state.Claimed
 		s.mu.Unlock()
 		json.NewEncoder(w).Encode(map[string]bool{"claimed": claimed})
@@ -429,4 +437,91 @@ func TestTouchZonesPortrait(t *testing.T) {
 	if len(evs) != 3 || evs[0].Detail != "previous" || evs[1].Detail != "next" || evs[2].Detail != "tap" {
 		t.Fatalf("%+v", evs)
 	}
+}
+
+// TV mode (Android TV): online at once without Wi-Fi, no setup API, the no-hotspot QR on the
+// unclaimed screen, no Wi-Fi reset, and the same slideshow at the TV's size.
+func TestTVMode(t *testing.T) {
+	dir := t.TempDir()
+	st, _ := store.Open(dir)
+	id, _, _ := st.LoadIdentity()
+	cache, _ := store.OpenCache(filepath.Join(dir, "cache"), 50<<20)
+	fs := newFakeServer(t, id.FrameID, id.Secret)
+	fs.wantW, fs.wantH = 1920, 1080
+	srv := httptest.NewServer(fs)
+	defer srv.Close()
+	client, _ := api.New(srv.URL, id.FrameID, id.Secret, "")
+	disp := display.NewMemory(1920, 1080)
+	contacts := make(chan touch.Contact, 8)
+	pcfg := provision.DefaultConfig()
+	pcfg.Managed = true
+	// eagerClock runs Start's AfterFunc(0) before Start returns, so the machine is online
+	// before Run first looks: the agent must still notice and say hello.
+	prov := provision.New(pcfg, nil, st, eagerClock{}, nil, t.Logf)
+	a := New(Config{
+		Identity: id, Store: st, Cache: cache, Display: disp, Contacts: contacts,
+		Prov: prov, API: client, Events: events.Open(filepath.Join(dir, "events.json"), 200),
+		Model: "Android TV (TCL Smart TV Pro)", Version: "test", TV: true,
+		HoldFor: 200 * time.Millisecond, Logf: t.Logf,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go a.Run(ctx)
+
+	waitFor(t, "unclaimed screen", func() bool { return strings.HasPrefix(a.Screen(), "unclaimed") })
+	fs.mu.Lock()
+	h := fs.lastHello
+	fs.mu.Unlock()
+	if h.Model != "Android TV (TCL Smart TV Pro)" || h.HasMotionSensor {
+		t.Fatalf("hello %+v", h)
+	}
+	want := "frames://setup?id=" + id.FrameID + "&key=" + id.ClaimKey
+	if got := a.setupQR(false); got != want {
+		t.Fatalf("QR %q, want %q", got, want)
+	}
+	if a.setupSrv != nil {
+		t.Fatal("setup API is up")
+	}
+	// A 10 s hold does nothing on a TV.
+	contacts <- touch.Contact{Down: true, X: 960, Y: 540, Time: time.Now()}
+	time.Sleep(600 * time.Millisecond)
+	contacts <- touch.Contact{Down: false, X: 960, Y: 540, Time: time.Now()}
+	time.Sleep(100 * time.Millisecond)
+	if !strings.HasPrefix(a.Screen(), "unclaimed") {
+		t.Fatalf("hold showed %s", a.Screen())
+	}
+
+	fs.update(func(s *api.State) {
+		s.Claimed, s.Name, s.Orientation, s.IntervalSeconds = true, "Living room", "landscape", 3600
+		s.Playlist = []api.Item{{PhotoID: "p1", AlbumID: "a"}, {PhotoID: "p2", AlbumID: "a"}}
+	})
+	waitFor(t, "a photo", func() bool { return strings.HasPrefix(a.Screen(), "photo:") })
+	if _, _, photos := fs.snapshot(); !strings.HasSuffix(photos[0], " 1920x1080 fill") {
+		t.Fatalf("photo requests %v", photos)
+	}
+	first := photoOf(a.Screen())
+	// Right third (what DPAD_RIGHT sends) → next.
+	contacts <- touch.Contact{Down: true, X: 1600, Y: 540, Time: time.Now()}
+	contacts <- touch.Contact{Down: false, X: 1600, Y: 540, Time: time.Now().Add(50 * time.Millisecond)}
+	waitFor(t, "touched next", func() bool { e, _, _ := fs.snapshot(); return hasEvent(e, "touched", "next", "") })
+	waitFor(t, "next photo", func() bool { return photoOf(a.Screen()) != first && strings.HasPrefix(a.Screen(), "photo:") })
+
+	// Removed → the TV claim screen again.
+	fs.update(func(s *api.State) { s.Claimed, s.Playlist = false, nil })
+	waitFor(t, "claim screen", func() bool { return strings.HasPrefix(a.Screen(), "unclaimed") })
+}
+
+// eagerClock is the real clock, except that a zero-delay AfterFunc runs before it returns.
+type eagerClock struct{ clock.Real }
+
+type doneTimer struct{}
+
+func (doneTimer) Stop() bool { return false }
+
+func (c eagerClock) AfterFunc(d time.Duration, f func()) clock.Timer {
+	if d <= 0 {
+		f()
+		return doneTimer{}
+	}
+	return c.Real.AfterFunc(d, f)
 }

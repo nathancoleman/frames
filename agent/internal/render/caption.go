@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/image/font"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
 )
@@ -79,6 +81,34 @@ func ParsePosition(p string) (top bool, a Align) {
 	return false, AlignLeft
 }
 
+// drawable drops what f has no glyph for, such as emoji (and their variation selectors and
+// joiners), which would otherwise show as empty boxes. The Go fonts have no emoji.
+func drawable(f *opentype.Font, s string) string {
+	var buf sfnt.Buffer
+	return strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\t' || r == '\n' {
+			return r
+		}
+		if i, err := f.GlyphIndex(&buf, r); err != nil || i == 0 {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// cleanText is s with runs of space collapsed and what f can't draw removed, without leaving
+// a space before punctuation where an emoji was ("Tahoe 🏔️, Nevada").
+func cleanText(f *opentype.Font, s string) string {
+	d := drawable(f, s)
+	t := strings.Join(strings.Fields(d), " ")
+	if d != s {
+		for _, p := range []string{",", ".", ";", ":", "!", "?", ")"} {
+			t = strings.ReplaceAll(t, " "+p, p)
+		}
+	}
+	return t
+}
+
 // truncate shortens s with an ellipsis until it fits max pixels.
 func truncate(fc font.Face, s string, max int) string {
 	if measure(fc, s) <= max {
@@ -112,7 +142,7 @@ func LayoutCaption(w, h int, c Caption) CaptionLayout {
 	l.pinW = int(math.Round(locationPx * s * 0.62))
 	l.pinGap = int(math.Round(6 * s))
 
-	if text := strings.Join(strings.Fields(c.Text), " "); text != "" {
+	if text := cleanText(medium, c.Text); text != "" {
 		lines := wrap(l.captionFace, text, maxW)
 		if len(lines) > maxLines {
 			lines[maxLines-1] = truncate(l.captionFace, strings.Join(lines[maxLines-1:], " ")+" "+ellipsis, maxW)
@@ -127,7 +157,7 @@ func LayoutCaption(w, h int, c Caption) CaptionLayout {
 		}
 		l.Lines = lines
 	}
-	if loc := strings.Join(strings.Fields(c.Location), " "); loc != "" {
+	if loc := cleanText(regular, c.Location); loc != "" {
 		l.Location = truncate(l.locationFace, loc, maxW-l.pinW-l.pinGap)
 	}
 

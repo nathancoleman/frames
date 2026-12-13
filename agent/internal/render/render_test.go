@@ -112,3 +112,56 @@ func TestFillAndBlend(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+// The TV claim screen: QR and text fit inside 1920×1080 (and portrait), with a big enough QR
+// to scan from across a room.
+func TestClaimTV(t *testing.T) {
+	qr := "frames://setup?id=7Q2CABCDEFGHIJKL&key=ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	for _, sz := range [][2]int{{1920, 1080}, {1080, 1920}, {1280, 720}} {
+		w, h := sz[0], sz[1]
+		img := ClaimTV(w, h, qr, "Scan with the Frames app to add this TV", "Frame 7Q2CABCDEFGHIJKL")
+		if img.Rect.Dx() != w || img.Rect.Dy() != h {
+			t.Fatalf("%v", img.Rect)
+		}
+		save(t, "claim-tv-"+itoa(w)+"x"+itoa(h), img)
+		// Nothing drawn in the outer 2% (text or QR running off the edge).
+		mx, my := w/50, h/50
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				if x >= mx && x < w-mx && y >= my && y < h-my {
+					continue
+				}
+				if img.RGBAAt(x, y) != Screen {
+					t.Fatalf("%dx%d: drawn at the edge (%d,%d)", w, h, x, y)
+				}
+			}
+		}
+		// The white QR tile is at least 40% of the short edge.
+		white := 0
+		for x := 0; x < w; x++ {
+			if img.RGBAAt(x, h/2) == White {
+				white++
+			}
+		}
+		if h > w {
+			white = 0
+			for y := 0; y < h; y++ {
+				if img.RGBAAt(w/2, y) == White {
+					white++
+				}
+			}
+		}
+		if white < min(w, h)*2/10 { // the row crosses QR modules, so count loosely
+			t.Errorf("%dx%d: QR too small (%d white px across)", w, h, white)
+		}
+	}
+}
+
+func itoa(n int) string {
+	b := []byte{}
+	for n > 0 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+		n /= 10
+	}
+	return string(b)
+}

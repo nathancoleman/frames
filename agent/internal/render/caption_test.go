@@ -142,3 +142,22 @@ func TestDrawCaption(t *testing.T) {
 		}
 	}
 }
+
+// Emoji have no glyph in the Go fonts: they're left out rather than drawn as boxes.
+func TestCaptionDropsEmoji(t *testing.T) {
+	l := LayoutCaption(1920, 1080, Caption{Text: "First snow of the year ❄️", Location: "Lake Tahoe 🏔️, Nevada"})
+	if len(l.Lines) != 1 || l.Lines[0] != "First snow of the year" {
+		t.Fatalf("lines %q", l.Lines)
+	}
+	if l.Location != "Lake Tahoe, Nevada" {
+		t.Fatalf("location %q", l.Location)
+	}
+	// Accented letters and curly quotes are in the font and stay.
+	if l := LayoutCaption(1920, 1080, Caption{Text: "Café “Ñandú” — Zürich"}); l.Lines[0] != "Café “Ñandú” — Zürich" {
+		t.Fatalf("lines %q", l.Lines)
+	}
+	// Only emoji: nothing to draw.
+	if l := LayoutCaption(1920, 1080, Caption{Text: "🎂🎉"}); len(l.Lines) != 0 {
+		t.Fatalf("lines %q", l.Lines)
+	}
+}
