@@ -23,7 +23,7 @@ echo "agent (linux/arm, static)"
 (cd ../agent && CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath \
   -ldflags "-s -w -X main.version=$VERSION" -o "../tv/$OUT/apk/lib/armeabi-v7a/libframeagent.so" ./cmd/frame-agent)
 
-[ -f res/drawable-xhdpi/banner.png ] || swift tools/banner.swift res/drawable-xhdpi/banner.png
+swift tools/banner.swift ../ios/Frames/Assets.xcassets/AppIcon.appiconset/AppIcon.png res
 
 echo "resources"
 "$BT/aapt2" compile --dir res -o "$OUT/res.zip"

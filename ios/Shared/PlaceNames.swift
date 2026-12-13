@@ -117,7 +117,7 @@ enum PlaceName {
     }
 
     /// CLGeocoder gives US states, Canadian provinces and Australian states as postal
-    /// abbreviations ("CA"); a frame on the wall reads better with the full name.
+    /// abbreviations ("CA"); a frame reads better with the full name.
     static func expandArea(_ area: String, country: String?) -> String {
         let key = area.uppercased()
         switch country?.uppercased() {

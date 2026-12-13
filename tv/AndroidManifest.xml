@@ -11,7 +11,7 @@
 
     <application
         android:label="Frames"
-        android:icon="@drawable/banner"
+        android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
         android:allowBackup="false"
         android:extractNativeLibs="true"

@@ -148,7 +148,7 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
         return awake ? .showing : .asleep
     }
 
-    /// The orientation the picture on the wall has right now, for drawing its thumbnail.
+    /// The orientation the frame has right now, for drawing its thumbnail.
     var isPortrait: Bool {
         if orientation == .portrait { return true }
         if orientation == .auto, let screen { return screen.height > screen.width }

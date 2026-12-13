@@ -21,7 +21,7 @@ extension Frame.Status {
 }
 
 extension Frame {
-    /// Width over height of the picture as it hangs on the wall.
+    /// Width over height of the picture as the frame stands right now.
     var aspectRatio: CGFloat {
         let screen = self.screen ?? Screen(width: 1280, height: 800)
         let long = CGFloat(max(screen.width, screen.height)), short = CGFloat(max(1, min(screen.width, screen.height)))

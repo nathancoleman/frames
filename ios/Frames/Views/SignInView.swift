@@ -19,7 +19,7 @@ struct SignInView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Frames")
                         .font(Theme.heading(size: 56))
-                    Text("Your photos, on the walls of the people you love.")
+                    Text("Your photos, in the homes of the people you love.")
                         .font(.title3)
                         .foregroundStyle(.white.opacity(0.85))
                 }
