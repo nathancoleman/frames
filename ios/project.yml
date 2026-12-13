@@ -1,0 +1,68 @@
+name: Frames
+options:
+  bundleIdPrefix: com.nathancoleman
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: J3GLV5WWSZ
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Frames:
+    type: application
+    platform: iOS
+    sources:
+      - Frames
+    info:
+      path: Frames/Info.plist
+      properties:
+        CFBundleDisplayName: Frames
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: Frames finds your photo frames on your Wi-Fi network and sends photos to them.
+        NSBonjourServices: [_frame._tcp]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    entitlements:
+      path: Frames/Frames.entitlements
+      properties:
+        com.apple.developer.networking.HotspotConfiguration: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nathancoleman.frames
+        PRODUCT_NAME: Frames
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_TESTABILITY: YES
+  FramesTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - FramesTests
+    dependencies:
+      - target: Frames
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.nathancoleman.frames.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Frames.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Frames"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  Frames:
+    build:
+      targets:
+        Frames: all
+        FramesTests: [test]
+    test:
+      targets:
+        - FramesTests
