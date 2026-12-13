@@ -1,0 +1,8 @@
+bssid / frequency / signal level / flags / ssid
+aa:bb:cc:00:00:01	2437	-48	[WPA2-PSK-CCMP][ESS]	Coleman Home
+aa:bb:cc:00:00:02	5180	-40	[WPA2-PSK-CCMP][ESS]	Coleman Home 5G
+aa:bb:cc:00:00:03	2462	-71	[WPA2-PSK-CCMP][ESS]	Coleman Home
+aa:bb:cc:00:00:04	2412	-80	[ESS]	CoffeeShop
+aa:bb:cc:00:00:05	2412	-60	[WPA-PSK-TKIP][WPA2-PSK-CCMP][WPS][ESS]	Caf\xc3\xa9 \"Lux\"
+aa:bb:cc:00:00:06	2437	-30	[WPA2-PSK-CCMP][ESS]	
+aa:bb:cc:00:00:07	2437	-90	[RSN-SAE-CCMP][ESS]	Far

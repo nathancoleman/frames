@@ -1,0 +1,22 @@
+# Vendor packages to disable, hide and then move out of /system, per board.
+# Format: <board> <package> [hide]
+#   board: biuframe (RK3126 BIUFRAME / Synergy 10X1), pf1007l (Allwinner A33 PF1007L / AiMOR)
+#   hide:  the package is PERSISTENT; Android starts it even when disabled, so also `pm hide` it.
+# Sources: wesbos/photo-frame-dashboard docs/biuframe.md ("Disabling the vendor apps"),
+# docs/aimor-remote-root-shell.md and docs/allwinner-a33-pf1007l.md.
+
+# --- RK3126 BIUFRAME ---
+biuframe com.shenju.biuframe              # stock Home app: cloud sync, XMPP push, restarts itself
+biuframe com.adups.fota hide              # Adups OTA (fota5p.adups.cn / .com), persistent
+biuframe com.adups.fota.overlay           # Adups overlay
+biuframe android.rockchip.update.service  # Rockchip OTA
+biuframe com.cghs.stresstest hide         # factory stress test, system uid, persistent
+biuframe com.DeviceTest                   # factory test, system uid
+biuframe com.android.rk                   # RkExplorer, system uid
+biuframe com.android.rk.mediafloat        # media float window, system uid
+
+# --- Allwinner A33 PF1007L ---
+pf1007l com.efercro.os.aimor              # AiMOR Home: runs root shell commands from imsconnect.efercro.com:7806
+pf1007l com.yhk.qeota                     # OTA updater
+pf1007l com.DeviceTest                    # factory test; unauthenticated EnableAppReceiver enables/disables any component
+pf1007l com.android.gl2jni                # leftover OpenGL demo ("Thomas's room")

@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Deploys from this Mac to the Lean Into Life server. The site gets its own
+# container and data folder and is added to the kamal-proxy already running
+# there. This never restarts the proxy or changes another app.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+server=${FRAMES_SERVER:-root@104.131.96.2}
+ip=${server#*@}
+config="$HOME/.config/frames/config.json"
+[[ -e $config ]] || { echo "Run bin/setup first." >&2; exit 1; }
+setting() { node -p "const c = JSON.parse(require('fs').readFileSync('$config', 'utf8')); $1"; }
+base_url=$(setting 'c.base_url')
+host=${base_url#https://}
+subs=$(setting '(c.allowed_apple_subs ?? []).join(",")')
+key_path=$(setting 'c.apns_key_path ?? ""')
+key_id=$(setting 'c.apns_key_id ?? ""')
+team_id=$(setting 'c.apns_team_id ?? "J3GLV5WWSZ"')
+topic=$(setting 'c.apns_topic ?? "com.nathancoleman.frames"')
+audience=$(setting 'c.apple_audience ?? "com.nathancoleman.frames"')
+
+# A blank host would make the proxy send other sites' visitors here. A host
+# that doesn't point to the server can't get an HTTPS certificate.
+if [[ ! $host =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ || $host == *leanintolife.app ]]; then
+  echo "base_url in $config can only use this site's own hostname." >&2
+  exit 1
+fi
+# Ask public DNS, because this network may remember an older answer.
+if [[ $(dig +short A "$host" @8.8.8.8 | tail -1) != "$ip" ]]; then
+  echo "$host doesn't point to $ip yet, so nothing was deployed." >&2
+  exit 1
+fi
+if [[ -z $subs ]]; then
+  echo "allowed_apple_subs in $config is empty, so nobody could sign in." >&2
+  exit 1
+fi
+apns_key=
+if [[ -z $key_path || ! -e $key_path ]]; then
+  echo "No APNs key at '$key_path', so the server will only log pushes." >&2
+else
+  [[ -n $key_id ]] || { echo "Set apns_key_id in $config for the key at $key_path." >&2; exit 1; }
+  # The env file has one line per variable, so the PEM's line breaks are sent
+  # as \n. The server turns them back.
+  apns_key=$(awk 'NF { printf "%s\\n", $0 }' "$key_path")
+fi
+# Only this folder has to be committed; other parts of the repository can be
+# in progress.
+if [[ -n $(git status --porcelain -- .) ]]; then
+  echo "Commit your changes in server/ before deploying." >&2
+  exit 1
+fi
+
+remote() {
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=deploy/known_hosts "$server" "$@"
+}
+neighbor_ok() { curl -fsS -m 15 -o /dev/null https://leanintolife.app/up; }
+
+neighbor_ok || { echo "Lean Into Life isn't healthy, so nothing was deployed." >&2; exit 1; }
+go vet ./...
+go test -count=1 ./...
+
+version="$(git rev-parse --short HEAD)-$(date +%s)"
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$build/frames" .
+cp deploy/Dockerfile "$build/Dockerfile"
+
+echo "Uploading $version"
+remote "umask 077 && mkdir -p /opt/frames/data /opt/frames/build"
+printf '%s\n' "FRAMES_DATA=/data" "FRAMES_ADDR=:8080" "FRAMES_ALLOWED_APPLE_SUBS=$subs" \
+  "FRAMES_APPLE_AUDIENCE=$audience" "APNS_KEY_P8=$apns_key" "APNS_KEY_ID=$key_id" \
+  "APNS_TEAM_ID=$team_id" "APNS_TOPIC=$topic" |
+  remote "umask 077 && cat > /opt/frames/env"
+COPYFILE_DISABLE=1 tar -C "$build" -czf - frames Dockerfile | remote "tar -xzf - -C /opt/frames/build"
+
+remote bash -s -- "$version" "$host" < deploy/release.sh
+
+neighbor_ok || { echo "WARNING: Lean Into Life's health check failed after the deploy." >&2; exit 1; }
+# Connect straight to the server, but still check the HTTPS certificate.
+for _ in $(seq 20); do
+  if curl -fsS -m 10 -o /dev/null --resolve "$host:443:$ip" "https://$host/up" 2>/dev/null; then
+    echo "Live at https://$host"
+    echo "Lean Into Life is healthy."
+    exit 0
+  fi
+  sleep 3
+done
+echo "The site is running, but https://$host didn't answer. Check its HTTPS certificate." >&2
+exit 1

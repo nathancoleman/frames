@@ -9,15 +9,22 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: J3GLV5WWSZ
     CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.2"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   Frames:
     type: application
     platform: iOS
     sources:
       - Frames
+      - Shared
+    dependencies:
+      - target: FramesShare
+        embed: true
     info:
       path: Frames/Info.plist
       properties:
+        UIAppFonts: [Go-Medium.ttf, Go-Regular.ttf]
         CFBundleDisplayName: Frames
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
@@ -28,22 +35,58 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSLocalNetworkUsageDescription: Frames finds your photo frames on your Wi-Fi network and sends photos to them.
-        NSBonjourServices: [_frame._tcp]
+        NSLocalNetworkUsageDescription: Frames talks to a new frame over its setup Wi-Fi to send it your Wi-Fi details.
+        NSCameraUsageDescription: Frames uses the camera to scan the setup code on a new frame's screen.
+        NSPhotoLibraryUsageDescription: Frames reads the shared albums you link so it can send their new photos to your frames, including in the background. Nothing else leaves your iPhone.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.nathancoleman.frames.sync]
     entitlements:
       path: Frames/Frames.entitlements
       properties:
         com.apple.developer.networking.HotspotConfiguration: true
+        com.apple.developer.applesignin: [Default]
+        aps-environment: development
+        com.apple.security.application-groups: [group.com.nathancoleman.frames]
+        keychain-access-groups: ["$(AppIdentifierPrefix)com.nathancoleman.frames.shared"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nathancoleman.frames
         PRODUCT_NAME: Frames
-        MARKETING_VERSION: "0.1"
-        CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_TESTABILITY: YES
+  FramesShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ShareExtension
+      - Shared
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Frames
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 50
+    entitlements:
+      path: ShareExtension/FramesShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.nathancoleman.frames]
+        keychain-access-groups: ["$(AppIdentifierPrefix)com.nathancoleman.frames.shared"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nathancoleman.frames.share
+        PRODUCT_NAME: FramesShare
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
   FramesTests:
     type: bundle.unit-test
     platform: iOS

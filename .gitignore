@@ -1,7 +1,4 @@
 .DS_Store
-frame/build/
-frame/android/build/
-frame/devdata*/
 ios/build/
 ios/Frames.xcodeproj/
 xcuserdata/

@@ -1,0 +1,59 @@
+#!/system/bin/sh
+# Frames boot script. install.sh adds one line to install-recovery.sh:
+#     exec /system/bin/sh /data/frames/boot.sh
+# init runs install-recovery.sh as root early in every boot (service flash_recovery). init kills
+# the service's whole process group when its main process exits, so this script never exits:
+# it ends in the supervisor loop below.
+#
+# Order:
+#   1. firewall, before anything can reach the network
+#   2. wait for zygote to start, then `stop` the Android framework (zygote, surfaceflinger,
+#      netd): the vendor apps and the old Android UI never run
+#   3. run frame-agent, restarting it if it exits
+# Escape hatch: create /data/frames/disable (as root, e.g. from adb) and reboot; the framework
+# then starts normally and the agent stays off.
+
+DIR=/data/frames
+LOG=$DIR/boot.log
+CONF=$DIR/frame-agent.conf
+AGENT_FLAGS=""
+[ -r $CONF ] && . $CONF
+
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') boot: $*" >> $LOG; }
+
+# Keep the boot log short.
+[ -f $LOG ] && [ "$(wc -c < $LOG)" -gt 262144 ] && mv $LOG $LOG.1
+log "start"
+
+sh $DIR/firewall.sh >> $LOG 2>&1 || log "firewall failed"
+
+if [ -e $DIR/disable ]; then
+    log "$DIR/disable exists: leaving Android alone"
+    exec sleep 2147483647
+fi
+
+# zygote starts a little after this hook; stopping it before then has no effect.
+i=0
+while [ "$(getprop init.svc.zygote)" != "running" ] && [ $i -lt 120 ]; do
+    sleep 1
+    i=$((i + 1))
+done
+log "zygote is $(getprop init.svc.zygote) after ${i}s; stopping the framework"
+stop
+sleep 2
+
+n=0
+while true; do
+    # netd may have rewritten the tables before it stopped; put ours back each time.
+    sh $DIR/firewall.sh >> $LOG 2>&1
+    if [ -f $DIR/agent.log ] && [ "$(wc -c < $DIR/agent.log)" -gt 2097152 ]; then
+        mv $DIR/agent.log $DIR/agent.log.1
+    fi
+    log "starting frame-agent (run $n)"
+    # shellcheck disable=SC2086
+    $DIR/frame-agent $AGENT_FLAGS >> $DIR/agent.log 2>&1
+    log "frame-agent exited with $?"
+    n=$((n + 1))
+    # Back off if it keeps crashing.
+    if [ $n -gt 5 ]; then sleep 60; else sleep 5; fi
+done

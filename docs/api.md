@@ -1,27 +1,123 @@
-# Frame API (v1)
+# Frames API (v2)
 
-HTTP on port 8080, JSON bodies. On the setup hotspot the frame is at `192.168.43.1`; on the home
-network, find it with Bonjour `_frame._tcp` (TXT `id`). Everything except `/api/info` and
-`/api/pair` needs `Authorization: Bearer <token>`. Errors are `{"error": "message"}`.
+Three parties: the **iOS app**, the **server** (`frames.nathancoleman.dev`, Go + SQLite) and the
+**frames**. Frames only ever connect out to the server; the app talks to a frame directly only
+during Wi-Fi setup, over the frame's hotspot.
+
+All bodies are JSON unless noted. Errors are `{"error": "message"}` with a 4xx/5xx status.
+Times are RFC 3339 UTC strings. IDs are opaque strings.
+
+## 1. App ⇄ server
+
+`Authorization: Bearer <session token>` on everything except `POST /api/auth/apple`.
+
+### Auth and devices
 
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
-| GET | `/api/info` | | `{id, name, apiVersion, version, model, screen:{width,height}, mode, paired}` |
-| POST | `/api/pair` | `{code, deviceName}` | `201 {token, frame}`; `401` wrong code; `429` after 5 misses (backs off to 5 min) |
-| GET | `/api/status` | | `{mode, ssid, pendingSsid, lastError, hotspot, currentPhotoId, awake, photoCount}` |
-| GET | `/api/wifi/networks` | | `{networks:[{ssid, signal 0–4, secure}]}` (from the scan before the hotspot started) |
-| POST | `/api/wifi` | `{ssid, password}` | `202 status`; the frame drops the hotspot ~1.5 s later and joins |
-| GET | `/api/photos` | | `{photos:[{id, width, height, addedAt, bytes}]}` in slideshow order |
-| POST | `/api/photos[?show=1]` | JPEG bytes, `X-Photo-Id` header | `201 photo`; same id again returns the existing photo |
-| GET | `/api/photos/{id}` · `/api/photos/{id}/thumb` | | JPEG (thumb: 360 px long edge) |
+| POST | `/api/auth/apple` | `{identityToken, name?}` (from Sign in with Apple; `name` only on first sign-in) | `200 {token, user, household}`; `403` account not allowed |
+| GET | `/api/me` | | `{user, household, notify: {touched, moved, offline}}` |
+| PATCH | `/api/me` | `{notify: {touched?, moved?, offline?}}` | same as `GET /api/me` |
+| POST | `/api/auth/signout` | | `204`, ends this session |
+| POST | `/api/devices` | `{apnsToken, environment: "sandbox"\|"production"}` | `204` (upsert) |
+| DELETE | `/api/devices/{apnsToken}` | | `204` |
+
+`user = {id, name, email}`; `household = {id, name}`. Only Apple accounts on the server's allowlist
+can sign in; everyone allowed shares one household for now. A server started with `FRAMES_DEV=1`
+also takes `POST /api/auth/dev {sub, name}` (same response, no Apple) for the Simulator; it doesn't
+exist otherwise. `GET /up` is the health check.
+
+### Frames
+
+`Frame = {id, name, orientation, intervalSeconds, nightOff, awake, online, lastSeenAt,
+albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation}`
+
+- `showCaptions`, `showLocation`: booleans, default `true`. Settable with PATCH.
+
+- `orientation`: `landscape` | `portrait` | `auto` (auto needs `hasMotionSensor`)
+- `nightOff`: `{start: "22:00", end: "07:00"}` (frame's local time) or `null`
+- `current`: `{photoId, albumId}` or `null`; `screen`: `{width, height}` of the screen as mounted (after the board's panel rotation, before the user's orientation choice), e.g. 1280×800
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/api/frames` | | `{frames: [Frame]}` in the household's chosen order |
+| PUT | `/api/frames/order` | `{ids: [frameId...]}`: every frame, in the new order | `204`; `400` if the ids aren't exactly the household's frames |
+| GET | `/api/frames/{id}` | | `Frame` |
+| POST | `/api/frames/claim` | `{frameId, claimKey, name, orientation}` | `201 Frame`; `404` frame hasn't checked in yet (retry); `401` wrong key; `409` claimed by another household; `429` after 5 wrong keys for that frame in an hour |
+| PATCH | `/api/frames/{id}` | any of `name, orientation, intervalSeconds (10–86400), nightOff, albumIds, showCaptions, showLocation` | `Frame` |
+| DELETE | `/api/frames/{id}` | | `204`; the frame forgets its photos and shows its setup screen |
+| POST | `/api/frames/{id}/commands` | `{action: next\|previous\|show\|sleep\|wake, photoId?}` | `202` |
+| GET | `/api/frames/{id}/events?limit=20` | | `{events: [{kind, at, detail, photoId?}]}` newest first; also the server's own `online`/`offline` events |
+
+### Albums and photos
+
+`Album = {id, name, kind: "upload"|"shared", sourceId, photoCount, coverPhotoId, previewPhotoIds (first 4, cover first), lastSyncedAt,
+lastSyncedBy}`. A `shared` album mirrors an iCloud shared album on someone's iPhone;
+`sourceId` is the PhotoKit collection's `localIdentifier` on the phone that linked it.
+
+`Photo = {id, albumId, width, height, takenAt, addedAt, sourceId, caption, location, captionPosition}`
+
+- `caption`: text shown on the frame, up to 200 characters, or `null`.
+- `location`: a place name such as "Pismo Beach, California", or `null`. The phone works it out from the photo's GPS before upload (reverse geocoding). Coordinates never leave the phone, and the uploaded JPEG has no metadata.
+- `captionPosition`: where the caption and location sit on the frame: `topLeft`, `topCenter`, `topRight`, `bottomLeft` (default), `bottomCenter` or `bottomRight`. It is relative to the screen as hung, so it holds in portrait and landscape.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/api/albums` | | `{albums: [Album]}` in the household's chosen order; new albums go first |
+| POST | `/api/albums` | `{name, kind, sourceId?}` | `201 Album` |
+| PUT | `/api/albums/order` | `{ids: [albumId...]}`: every album | `204`; `400` on a mismatch |
+| PATCH | `/api/albums/{id}` | any of `name`, `coverPhotoId` (a photo in this album, or `null` for the first photo) | `Album` |
+| DELETE | `/api/albums/{id}` | | `204` (removes its photos; frames drop it) |
+| GET | `/api/albums/{id}/photos` | | `{photos: [Photo]}` in album order. New uploads go first; shared-album photos are added in the order they were taken, newest first |
+| PUT | `/api/albums/{id}/photos/order` | `{ids: [photoId...]}`: every photo in the album | `204`; `400` on a mismatch. Bumps `rev` for frames showing the album |
+| POST | `/api/albums/{id}/photos[?showOn=<frameId>]` | JPEG bytes, `Content-Type: image/jpeg` | `201 Photo`, or `200` with the existing photo |
+| POST | `/api/albums/{id}/sync` | `{sourceIds: [...]}`: every asset now in the shared album | `{removed: n}`: deletes photos whose `sourceId` isn't listed; `400` for an `upload` album |
+| PATCH | `/api/photos/{id}` | any of `caption`, `location`, `captionPosition` (`null` clears caption or location) | `Photo`; bumps `rev` for frames showing the album |
 | DELETE | `/api/photos/{id}` | | `204` |
-| PUT | `/api/photos/order` | `{ids:[…]}` every photo once | `204`; `409` otherwise |
-| GET / PATCH | `/api/settings` | partial `{name, intervalSeconds 5–86400, shuffle, fit: fill\|fit, sleepStart, sleepEnd "HH:mm" or null}` | settings |
-| POST | `/api/display` | `{action: next\|previous\|show\|sleep\|wake, photoId?}` | `{currentPhotoId, awake}` |
+| GET | `/api/photos/{id}?size=thumb\|large` | | JPEG (`thumb` 400 px, `large` 2048 px long edge) |
 
-`mode` is `starting`, `setup`, `connecting` or `online`. Uploads are capped at 25 MB, must be JPEG,
-and must use `Content-Length` (no chunked bodies). The app sends upright JPEGs with no metadata,
-long edge 2048 px for a 1280×800 screen.
+Upload headers: `X-Caption` and `X-Location` (optional, percent-encoded UTF-8), `X-Caption-Position` (optional), `X-Photo-Id` (client UUID; the same id again returns the existing photo),
+`X-Source-Id` (PhotoKit asset `localIdentifier`; the same source in the same album returns the
+existing photo), `X-Taken-At` (optional RFC 3339). Uploads are upright JPEGs, long edge ≤ 2048,
+no metadata, ≤ 20 MB.
 
-Tokens are stored on the frame as SHA-256 hashes. The pairing code doesn't change when a phone
-pairs; "forget phones" (not yet exposed) rotates it.
+## 2. Frame ⇄ server
+
+The frame makes a random `frameId` (16 base32 characters), `secret` (32 bytes, hex) and `claimKey`
+(26 base32 characters, no padding) at first boot and keeps them. A `404` or `401` from `state`
+means the frame should say `hello` again. `Authorization: Frame <frameId>.<secret>` on every call after `hello`.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| POST | `/frame/v1/hello` | `{frameId, secret, claimKeyHash (sha256 hex of claimKey), model, screen: {width, height}, version, hasMotionSensor}` | `{claimed}`. First contact registers the frame; later ones must send the same secret (`401` otherwise) |
+| GET | `/frame/v1/state?rev=N` | | Long poll, up to 45 s: answers as soon as the state's `rev` > N, else with the same state. `{rev, claimed, name, orientation, intervalSeconds, nightOff, awake, showCaptions, showLocation, playlist: [{photoId, albumId, caption, location, captionPosition}] (albums in the household's order, each album's photos in album order), commands: [{id, action, photoId}]}` |
+| POST | `/frame/v1/commands/{id}/done` | | `204` |
+| GET | `/frame/v1/photos/{photoId}?w=&h=&fit=fill` | | JPEG cropped to fill exactly w×h (16–2048 each); `fit=contain` scales to fit; without `w` and `h`, the `large` size |
+| POST | `/frame/v1/events` | `{events: [{kind, at, detail?, photoId?}]}` | `204` |
+
+Event `kind`: `touched` (detail: `previous`/`next`/`tap`/`wake`), `moved`, `showing` (photoId),
+`slept`, `woke`. Each state request counts as a heartbeat; no request for 5 minutes = offline.
+
+The server sends push notifications for `touched` and `moved` (at most one per frame per minute
+per kind) and when a frame goes offline. Each user can switch those off (`PATCH /api/me`
+`{notify: {touched, moved, offline}}`).
+
+## 3. App ⇄ frame (setup only, over the frame's hotspot)
+
+The frame shows a QR code with
+`frames://setup?id=<frameId>&ssid=<hotspot ssid>&pass=<hotspot WPA2 passphrase>&key=<claimKey>`.
+A frame that is already online but was removed from its household shows
+`frames://setup?id=<frameId>&key=<claimKey>` (no hotspot): the app skips the Wi-Fi steps and claims it directly.
+The app joins the hotspot (`NEHotspotConfiguration`), then calls `http://192.168.43.1:8080` with
+header `X-Claim-Key: <claimKey>`:
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/setup/v1/info` | | `{frameId, model, screen, mode}` |
+| GET | `/setup/v1/networks` | | `{networks: [{ssid, signal 0–4, secure}]}` (2.4 GHz, scanned before the hotspot started) |
+| POST | `/setup/v1/wifi` | `{ssid, password}` | `202`; ~1.5 s later the frame drops the hotspot and joins |
+| GET | `/setup/v1/status` | | `{mode: setup\|connecting\|online, lastError}` |
+
+After `POST /setup/v1/wifi` the app leaves the hotspot and polls `POST /api/frames/claim` (404 =
+not online yet) for up to 90 s. If the frame never shows up, the app rejoins the hotspot and reads
+`/setup/v1/status` for the error.

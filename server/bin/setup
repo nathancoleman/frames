@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Creates this Mac's private settings file. An existing one is left alone.
+# Usage: bin/setup [HOSTNAME]
+set -euo pipefail
+
+host=${1:-frames.nathancoleman.dev}
+config="$HOME/.config/frames/config.json"
+if [[ -e $config ]]; then
+  echo "$config already exists, so it wasn't changed."
+  exit 0
+fi
+
+umask 077
+mkdir -p "$(dirname "$config")"
+partial=$(mktemp "$config.XXXXXX")
+trap 'rm -f "$partial"' EXIT
+HOST=$host node - > "$partial" <<'JS'
+console.log(JSON.stringify({
+  base_url: `https://${process.env.HOST}`,
+  allowed_apple_subs: [],
+  apns_key_path: `${process.env.HOME}/.config/frames/AuthKey.p8`,
+  apns_key_id: "",
+  apns_team_id: "J3GLV5WWSZ",
+  apns_topic: "com.nathancoleman.frames",
+  apple_audience: "com.nathancoleman.frames",
+}, null, 2));
+JS
+mv "$partial" "$config"
+echo "Created $config. Fill in allowed_apple_subs and apns_key_id, and put the .p8 key at apns_key_path."

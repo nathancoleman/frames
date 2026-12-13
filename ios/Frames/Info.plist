@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.nathancoleman.frames.sync</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -25,12 +29,21 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_frame._tcp</string>
-	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Frames uses the camera to scan the setup code on a new frame's screen.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Frames finds your photo frames on your Wi-Fi network and sends photos to them.</string>
+	<string>Frames talks to a new frame over its setup Wi-Fi to send it your Wi-Fi details.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Frames reads the shared albums you link so it can send their new photos to your frames, including in the background. Nothing else leaves your iPhone.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Go-Medium.ttf</string>
+		<string>Go-Regular.ttf</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

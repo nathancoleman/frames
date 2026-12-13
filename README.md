@@ -1,42 +1,49 @@
 # Frames
 
-Your own software on cheap Android photo frames, controlled from an iOS app.
+Your own software on cheap Android photo frames: a native iPhone app, a small server at
+`frames.nathancoleman.dev`, and a program that replaces the vendor software on each frame.
 
-- **`frame/`**: the frame app (Android 6+, plain Java, no dependencies, built without Gradle).
-  - `core/`: everything except drawing: HTTP API, photo storage, pairing, Wi-Fi setup state
-    machine, slideshow. Shared by the Android app and the dev frame.
-  - `android/`: the screen, Wi-Fi/hotspot control, Bonjour. `build.sh`, `install.sh`.
-  - `devserver/`: a stand-in frame on the Mac, so the iOS app can be built before hardware.
-- **`ios/`**: the iPhone app (SwiftUI, iOS 18+, xcodegen). Adds frames over their setup
-  hotspot, then finds them on the home network with Bonjour; sends, orders and removes photos;
-  next/previous/sleep; slideshow settings.
-- **`docs/`**: [API](docs/api.md) and the [bring-up checklist](docs/bring-up.md) for when the frames arrive.
+- **`ios/`**: the iPhone app (SwiftUI, iOS 18+, xcodegen), plus a "Send to a frame" share
+  extension.
+  - Sign in with Apple, for invited accounts only.
+  - Frames and albums with long press, drag to reorder and a full-screen photo viewer.
+  - Captions placed per photo, and place names worked out on the phone (coordinates never leave it).
+  - iCloud shared albums synced from Photos.
+  - Push notifications when a frame is touched, picked up or goes offline.
+  - Run it with `-SampleData` to use it without a server.
+- **`server/`**: Go + SQLite. Accounts, albums, photos (resized for each frame), frame
+  settings, commands over long polling, events and APNs. Deploys the gift-list way; see
+  [server/README.md](server/README.md).
+- **`agent/`**: the frame program (Go, static armv7 binary). Stops Android's apps and
+  draws straight to the framebuffer. It also:
+  - reads touches and runs Wi-Fi itself (wpa_supplicant, plus hostapd, DHCP and DNS for setup),
+  - trusts only Let's Encrypt's roots,
+  - firewalls everything except the server.
 
-## How a frame gets on Wi-Fi
+  It includes the install and lockdown scripts, and the per-board bring-up checklist; see
+  [agent/README.md](agent/README.md).
+- **`docs/api.md`**: the contract between all three.
 
-1. With no saved network, the frame starts a WPA2 hotspot `Frame-XXXX` and shows an 8-digit
-   code. The code is both the hotspot password and the pairing code.
-2. The app joins `Frame-*` with that code (`NEHotspotConfiguration`), pairs (gets a token),
-   lists the networks the frame scanned and sends the chosen one.
-3. The frame drops the hotspot and joins. The app goes back to home Wi-Fi and waits for the
-   frame to appear over Bonjour (`_frame._tcp`, TXT `id=`). If it doesn't, the frame is back on
-   its hotspot with the reason; the app rejoins and shows it.
+## Adding a frame
 
-The phone and frames talk directly on the LAN; nothing goes through a server.
+1. A new frame starts a hotspot and shows a QR code with the hotspot's name and password and
+   a one-time claim key.
+2. The app scans it, joins the hotspot, lists the networks the frame can see, and sends the
+   chosen one.
+3. The frame joins and says hello to the server. The app claims it with the key and names it.
 
-## Run it
+## Run everything on a Mac
 
 ```sh
-frame/test.sh            # core tests (also checks the core compiles for Java 8 / Android 6)
-frame/ios-e2e.sh         # iOS unit tests + end-to-end against a dev frame, in a Simulator
-frame/dev-frame.sh       # a dev frame in setup mode on :8080; prints its code
-frame/android/build.sh   # -> frame/android/build/frames.apk
+cd server && FRAMES_DEV=1 FRAMES_ADDR=127.0.0.1:8090 go run .
+cd agent && go run ./cmd/frame-agent --dev --server http://127.0.0.1:8090   # preview at http://localhost:8098
+cd ios && xcodegen && open Frames.xcodeproj   # launch argument FRAMES_SERVER=http://localhost:8090
 ```
 
-To try the app in the Simulator: run `frame/dev-frame.sh`, open `ios/` (`xcodegen` first), run,
-tap **+**, and pick the dev frame under "Already on this network". It's in setup mode, so you
-also get the Wi-Fi step (a network named `fail` fails like a wrong password). The hotspot step
-needs a real phone and frame.
+## Tests
 
-The real device needs the Hotspot Configuration capability on the App ID (in the entitlements
-file; automatic signing adds it).
+```sh
+cd server && go test ./...
+cd agent && make test
+cd ios && xcodegen -q && xcodebuild test -project Frames.xcodeproj -scheme Frames -destination 'platform=iOS Simulator,name=Frames Test'
+```

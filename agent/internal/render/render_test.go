@@ -1,0 +1,114 @@
+package render
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// Set RENDER_OUT=dir to write every screen as a PNG for a look.
+func save(t *testing.T, name string, img image.Image) {
+	dir := os.Getenv("RENDER_OUT")
+	if dir == "" {
+		return
+	}
+	f, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	png.Encode(f, img)
+}
+
+func distinct(img *image.RGBA) int {
+	seen := map[color.RGBA]bool{}
+	for i := 0; i < len(img.Pix); i += 4 * 7 {
+		seen[color.RGBA{img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3]}] = true
+	}
+	return len(seen)
+}
+
+func TestScreens(t *testing.T) {
+	setup := SetupScreen{QR: "frames://setup?id=7Q2CABCDEFGHIJKL&ssid=Frame-7Q2C&pass=abcd2345&key=ABCDEFGHIJKLMNOPQRSTUVWXYZ", Title: "Set up this frame", Body: "Open the Frames app on your iPhone and scan this code.", Foot: "Frame-7Q2C"}
+	withErr := setup
+	withErr.Error = "Wrong password for Coleman Home. Try again from your iPhone."
+	for _, sz := range [][2]int{{1280, 800}, {800, 1280}} {
+		w, h := sz[0], sz[1]
+		suffix := map[bool]string{true: "-portrait", false: ""}[h > w]
+		screens := map[string]*image.RGBA{
+			"setup":       Setup(w, h, setup),
+			"setup-error": Setup(w, h, withErr),
+			"phone":       Message(w, h, "Phone connected. Choose Wi-Fi on your phone.", "", true),
+			"joining":     Message(w, h, "Joining Coleman Home…", "", true),
+			"online":      Message(w, h, "Online. Finish on your iPhone.", "Name this frame in the Frames app.", false),
+			"empty":       Empty(w, h),
+			"asleep":      Asleep(w, h),
+			"reset":       Reset(w, h),
+		}
+		for name, img := range screens {
+			if img.Rect.Dx() != w || img.Rect.Dy() != h {
+				t.Fatalf("%s: %v", name, img.Rect)
+			}
+			if distinct(img) < 2 {
+				t.Errorf("%s%s is blank", name, suffix)
+			}
+			save(t, name+suffix, img)
+		}
+	}
+}
+
+func TestQRTile(t *testing.T) {
+	c := NewCanvas(400, 400, Black)
+	if err := c.QR("frames://setup?id=x", 10, 10, 300); err != nil {
+		t.Fatal(err)
+	}
+	// The tile's quiet-zone corner is white and a finder pattern corner is black.
+	if c.RGBAAt(160, 12) != White {
+		t.Fatalf("tile edge %v", c.RGBAAt(160, 12))
+	}
+	black := 0
+	for y := 10; y < 310; y++ {
+		for x := 10; x < 310; x++ {
+			if c.RGBAAt(x, y) == Black {
+				black++
+			}
+		}
+	}
+	if black < 300*300/5 {
+		t.Fatalf("only %d black pixels", black)
+	}
+}
+
+func TestFillAndBlend(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	for x := 0; x < 200; x++ {
+		for y := 0; y < 100; y++ {
+			if x < 100 {
+				src.Set(x, y, color.RGBA{255, 0, 0, 255})
+			} else {
+				src.Set(x, y, color.RGBA{0, 0, 255, 255})
+			}
+		}
+	}
+	var buf bytes.Buffer
+	jpeg.Encode(&buf, src, &jpeg.Options{Quality: 95})
+	img, err := DecodePhoto(buf.Bytes(), 100, 100) // crops the middle square
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, r := img.RGBAAt(5, 50), img.RGBAAt(95, 50); l.R < 200 || r.B < 200 {
+		t.Fatalf("left %v right %v", l, r)
+	}
+	a := NewCanvas(4, 4, Black).RGBA
+	b := NewCanvas(4, 4, White).RGBA
+	d := image.NewRGBA(a.Rect)
+	Blend(d, a, b, 0.5)
+	if v := d.Pix[0]; v < 126 || v > 129 {
+		t.Fatal(v)
+	}
+}
