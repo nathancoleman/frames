@@ -25,8 +25,11 @@ if [[ ! $host =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ || $host == *leanintolife.app ]]; t
   echo "base_url in $config can only use this site's own hostname." >&2
   exit 1
 fi
-# Ask public DNS, because this network may remember an older answer.
-if [[ $(dig +short A "$host" @8.8.8.8 | tail -1) != "$ip" ]]; then
+# Ask the domain's own nameserver, which is what the HTTPS certificate check uses. Public
+# resolvers can keep an old "no such name" answer for an hour after a new record is added.
+zone=${host#*.}
+ns=$(dig +short NS "$zone" @8.8.8.8 | head -1)
+if [[ -z $ns || $(dig +short A "$host" "@$ns" | tail -1) != "$ip" ]]; then
   echo "$host doesn't point to $ip yet, so nothing was deployed." >&2
   exit 1
 fi
