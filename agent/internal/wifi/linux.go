@@ -185,7 +185,7 @@ func (l *Linux) startClientLocked() error {
 	var ctrl *wpactrl.Conn
 	for i := 0; i < 50; i++ {
 		if _, err := os.Stat(sock); err == nil {
-			if ctrl, err = wpactrl.Dial(sock, filepath.Join(l.cfg.RunDir, "client")); err == nil {
+			if ctrl, err = wpactrl.DialAs(sock, filepath.Join(l.cfg.RunDir, "client"), l.cfg.WifiUID); err == nil {
 				break
 			}
 		}
@@ -329,7 +329,7 @@ func (l *Linux) Scan() ([]Network, error) {
 	ctrl := l.ctrl
 	l.mu.Unlock()
 
-	mon, err := wpactrl.Dial(filepath.Join(l.wpaCtrlDir(), l.cfg.Iface), filepath.Join(l.cfg.RunDir, "client"))
+	mon, err := wpactrl.DialAs(filepath.Join(l.wpaCtrlDir(), l.cfg.Iface), filepath.Join(l.cfg.RunDir, "client"), l.cfg.WifiUID)
 	if err == nil {
 		defer mon.Close()
 		err = mon.Attach()
@@ -392,7 +392,7 @@ func (l *Linux) Join(ctx context.Context, ssid, password string) error {
 
 	ctx, cancel := context.WithTimeout(ctx, l.cfg.JoinTimeout)
 	defer cancel()
-	mon, err := wpactrl.Dial(filepath.Join(l.wpaCtrlDir(), l.cfg.Iface), filepath.Join(l.cfg.RunDir, "client"))
+	mon, err := wpactrl.DialAs(filepath.Join(l.wpaCtrlDir(), l.cfg.Iface), filepath.Join(l.cfg.RunDir, "client"), l.cfg.WifiUID)
 	if err != nil {
 		return err
 	}

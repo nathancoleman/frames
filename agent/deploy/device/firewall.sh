@@ -16,7 +16,11 @@ chain() { # chain <iptables> <name> <builtin>: create or flush, and hook it firs
     $1 -I $3 1 -j $2
 }
 
-IPT=iptables
+# -w: wait for the xtables lock instead of failing while Android's netd still holds it at boot.
+ipt() { iptables -w "$@"; }
+ip6() { ip6tables -w "$@"; }
+
+IPT=ipt
 chain $IPT frames_out OUTPUT
 $IPT -A frames_out -o lo -j ACCEPT
 $IPT -A frames_out -m state --state ESTABLISHED,RELATED -j ACCEPT
@@ -52,7 +56,7 @@ $IPT -A frames_in -j DROP
 chain $IPT frames_fwd FORWARD
 $IPT -A frames_fwd -j DROP
 
-IP6=ip6tables
+IP6=ip6
 for spec in "frames_out6 OUTPUT -o" "frames_in6 INPUT -i"; do
     set -- $spec
     chain $IP6 $1 $2

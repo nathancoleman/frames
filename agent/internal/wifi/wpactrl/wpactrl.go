@@ -26,15 +26,26 @@ var seq atomic.Int64
 
 // Dial connects to the control socket at path (e.g. /data/frames/run/wpa/wlan0). The reply
 // needs a bound local socket, created in localDir.
-func Dial(path, localDir string) (*Conn, error) {
+func Dial(path, localDir string) (*Conn, error) { return DialAs(path, localDir, 0) }
+
+// DialAs is Dial for a wpa_supplicant/hostapd that runs as uid (Android's "wifi", 1010): it
+// replies by sending to our local socket, so the folder and the socket must be reachable and
+// writable by that user, or every reply is dropped and requests time out. uid 0 changes nothing.
+func DialAs(path, localDir string, uid int) (*Conn, error) {
 	if err := os.MkdirAll(localDir, 0o700); err != nil {
 		return nil, err
+	}
+	if uid > 0 {
+		_ = os.Chown(localDir, uid, uid)
 	}
 	local := filepath.Join(localDir, fmt.Sprintf("agent-%d-%d", os.Getpid(), seq.Add(1)))
 	os.Remove(local)
 	c, err := net.DialUnix("unixgram", &net.UnixAddr{Name: local, Net: "unixgram"}, &net.UnixAddr{Name: path, Net: "unixgram"})
 	if err != nil {
 		return nil, err
+	}
+	if uid > 0 {
+		_ = os.Chown(local, uid, uid)
 	}
 	return &Conn{c: c, local: local}, nil
 }
