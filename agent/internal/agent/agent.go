@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -59,8 +60,8 @@ type Config struct {
 	// TV is a device that is already online with its network run by the OS (Android TV, with
 	// a managed provision.Machine): the unclaimed screen shows the no-hotspot QR code, and
 	// there is no Wi-Fi reset screen.
-	TV bool
-	Logf    func(string, ...any)
+	TV   bool
+	Logf func(string, ...any)
 }
 
 type stateMsg struct {
@@ -90,22 +91,28 @@ type Agent struct {
 	gestCh  chan touch.Event
 
 	// loop-owned state
-	prov         provision.Status
-	pollCancel   context.CancelFunc
-	setupSrv     *http.Server
-	claimed      *bool
-	state        *api.State
-	lastAwake    *bool
-	show         *slideshow.Slideshow
-	resetUntil   time.Time
-	standing     string // last way of standing reported to the server ("landscape"/"portrait")
-	executed     map[string]bool
-	shownPhoto   string
-	curImg       *image.RGBA // logical image on screen, for crossfades
-	slow         bool
-	power        bool
-	lastRot      geom.Rotation
-	failedPhotos map[string]time.Time
+	prov       provision.Status
+	pollCancel context.CancelFunc
+	setupSrv   *http.Server
+	claimed    *bool
+	state      *api.State
+	lastAwake  *bool
+	show       *slideshow.Slideshow
+	resetUntil time.Time
+	standing   string // last way of standing reported to the server ("landscape"/"portrait")
+	// The touch controls: up until controlsUntil, with a short toast after an action, and the
+	// fit chosen there for a photo until the server's state agrees.
+	controlsUntil time.Time
+	toast         string
+	toastUntil    time.Time
+	fitOverride   map[string]string
+	executed      map[string]bool
+	shownPhoto    string
+	curImg        *image.RGBA // logical image on screen, for crossfades
+	slow          bool
+	power         bool
+	lastRot       geom.Rotation
+	failedPhotos  map[string]time.Time
 
 	mu     sync.Mutex
 	screen string
@@ -538,6 +545,9 @@ func (a *Agent) onTick(now time.Time) {
 	if !a.resetUntil.IsZero() && now.After(a.resetUntil) {
 		a.resetUntil = time.Time{}
 	}
+	if !a.controlsUntil.IsZero() && (now.After(a.controlsUntil) || !a.slideshowActive() || !a.show.Awake()) {
+		a.controlsUntil = time.Time{}
+	}
 	if a.isClaimed() {
 		was := a.show.Awake()
 		a.show.Tick(now)
@@ -591,7 +601,7 @@ func (a *Agent) slideshowActive() bool {
 func (a *Agent) onGesture(g touch.Event) {
 	r := a.rotation()
 	lw, lh := a.logicalSize(r)
-	x, _ := r.FromPanel(g.X, g.Y, lw, lh)
+	x, y := r.FromPanel(g.X, g.Y, lw, lh)
 	if g.Kind == touch.Hold && a.cfg.TV {
 		return // no Wi-Fi to reset
 	}
@@ -616,16 +626,123 @@ func (a *Agent) onGesture(g touch.Event) {
 		return
 	}
 	now := time.Now()
-	detail := "tap"
-	switch {
-	case x < lw/3:
-		detail = "previous"
-		a.show.Command("previous", "", now)
-	case x >= lw-lw/3:
-		detail = "next"
-		a.show.Command("next", "", now)
+	if a.cfg.TV { // remote keys arrive as taps left, centre or right: no buttons to aim at
+		detail := "tap"
+		switch {
+		case x < lw/3:
+			detail = "previous"
+			a.show.Command("previous", "", now)
+		case x >= lw-lw/3:
+			detail = "next"
+			a.show.Command("next", "", now)
+		}
+		a.cfg.Events.Add(events.New("touched", detail, "", now))
+		return
 	}
-	a.cfg.Events.Add(events.New("touched", detail, "", now))
+	// A tap brings up the controls; a tap on one of them acts, anywhere else puts them away.
+	if a.controlsUntil.IsZero() {
+		a.controlsUntil = now.Add(ControlsOpenFor)
+		a.cfg.Events.Add(events.New("touched", "tap", "", now))
+		return
+	}
+	ctl, ok := render.ControlsAt(lw, lh, a.controlsState(lw, lh, now), x, y)
+	if !ok {
+		a.controlsUntil = time.Time{}
+		return
+	}
+	a.controlsUntil = now.Add(ControlsOpenFor)
+	a.onControl(ctl.Action, now)
+}
+
+// ControlsOpenFor is how long the touch controls stay up after the last touch.
+const ControlsOpenFor = 15 * time.Second
+
+// onControl does what a button on the touch controls says.
+func (a *Agent) onControl(action string, now time.Time) {
+	id := a.show.Current()
+	touched := func(detail string) { a.cfg.Events.Add(events.New("touched", detail, id, now)) }
+	switch {
+	case action == "previous" || action == "next":
+		a.show.Command(action, "", now)
+		touched(action)
+	case action == "pause" || action == "play":
+		a.show.SetPaused(action == "pause", now)
+		a.say(map[string]string{"pause": "Staying on this photo", "play": "Back to the slideshow"}[action], now)
+		touched(action)
+	case action == "sleep":
+		a.controlsUntil = time.Time{}
+		a.show.SetPaused(false, now)
+		touched("sleep")
+		a.sleep()
+	case action == "hide":
+		if id == "" {
+			return
+		}
+		a.background("hide photo", func(ctx context.Context) error { return a.cfg.API.HidePhoto(ctx, id) })
+		a.show.Command("next", "", now)
+		a.say("Hidden from this frame", now)
+		touched("hide")
+	case strings.HasPrefix(action, "fit:"):
+		fit := strings.TrimPrefix(action, "fit:")
+		if id == "" {
+			return
+		}
+		if a.fitOverride == nil {
+			a.fitOverride = map[string]string{}
+		}
+		a.fitOverride[id] = fit
+		a.background("photo fit", func(ctx context.Context) error { return a.cfg.API.SetPhotoFit(ctx, id, fit) })
+		touched(action)
+	case strings.HasPrefix(action, "every:"):
+		secs, err := strconv.Atoi(strings.TrimPrefix(action, "every:"))
+		if err != nil {
+			return
+		}
+		a.show.SetInterval(time.Duration(secs)*time.Second, now)
+		a.background("interval", func(ctx context.Context) error { return a.cfg.API.SetInterval(ctx, secs) })
+		for _, iv := range render.Intervals {
+			if iv.Seconds == secs {
+				a.say("Next photo every "+iv.Label, now)
+			}
+		}
+		touched(action)
+	}
+}
+
+// say shows a short confirmation on the controls.
+func (a *Agent) say(text string, now time.Time) {
+	a.toast, a.toastUntil = text, now.Add(3*time.Second)
+}
+
+// background runs a server call without holding up the screen; failures are only logged.
+func (a *Agent) background(what string, call func(context.Context) error) {
+	if a.cfg.API == nil {
+		return // no server (tests)
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := call(ctx); err != nil {
+			a.logf("%s: %v", what, err)
+		}
+	}()
+}
+
+// controlsState is what the touch controls show right now.
+func (a *Agent) controlsState(w, h int, now time.Time) render.ControlsState {
+	cs := render.ControlsState{Paused: a.show.Paused(), IntervalSeconds: int(a.show.Interval / time.Second), Fit: "cover"}
+	if id := a.show.Current(); id != "" {
+		if _, fit := a.photoKey(id, w, h); fit == "contain" {
+			cs.Fit = "whole"
+		}
+	}
+	if a.state != nil {
+		cs.GuestURL = a.state.GuestURL
+	}
+	if now.Before(a.toastUntil) {
+		cs.Toast = a.toast
+	}
+	return cs
 }
 
 // ---- photos ----
@@ -664,6 +781,13 @@ func (a *Agent) downloader(ctx context.Context) {
 // portrait, say).
 func (a *Agent) photoKey(id string, w, h int) (key, fit string) {
 	it, _ := a.state.Item(id)
+	if o, ok := a.fitOverride[id]; ok {
+		if it.Fit == o {
+			delete(a.fitOverride, id) // the server has it now
+		} else {
+			it.Fit = o
+		}
+	}
 	switch it.Fit {
 	case "cover":
 		fit = "fill"
@@ -783,6 +907,12 @@ func (a *Agent) render() {
 		sig, draw = "reset", func() *image.RGBA { return render.Reset(lw, lh) }
 	case a.slideshowActive():
 		sig, draw, wantPower = a.slideshowScreen(lw, lh)
+		if !a.controlsUntil.IsZero() && draw != nil && (strings.HasPrefix(sig, "photo:") || sig == "empty") {
+			cs := a.controlsState(lw, lh, time.Now())
+			base := draw
+			sig += fmt.Sprintf("|controls:%v:%d:%s:%s:%s", cs.Paused, cs.IntervalSeconds, cs.Fit, cs.GuestURL, cs.Toast)
+			draw = func() *image.RGBA { return render.Controls(base(), cs) }
+		}
 	case a.prov.Mode == provision.Setup && a.prov.PhoneConnected:
 		rot = setupR
 		sig, draw = "phone", func() *image.RGBA {

@@ -22,6 +22,7 @@ import (
 	"github.com/nathancoleman/frames/agent/internal/display"
 	"github.com/nathancoleman/frames/agent/internal/events"
 	"github.com/nathancoleman/frames/agent/internal/provision"
+	"github.com/nathancoleman/frames/agent/internal/render"
 	"github.com/nathancoleman/frames/agent/internal/store"
 	"github.com/nathancoleman/frames/agent/internal/touch"
 	"github.com/nathancoleman/frames/agent/internal/wifi"
@@ -282,23 +283,32 @@ func TestIntegration(t *testing.T) {
 	waitFor(t, "prefetch", func() bool { _, _, p := fs.snapshot(); return len(p) >= 3 })
 	waitFor(t, "showing event", func() bool { e, _, _ := fs.snapshot(); return hasEvent(e, "showing", "", first) })
 
-	// Tap the right third → next photo and a touched(next) event.
+	// A tap brings up the controls without moving; Next on them → next photo and touched(next).
 	shown := func() string { return photoOf(a.Screen()) }
-	contacts <- touch.Contact{Down: true, X: 1200, Y: 400, Time: time.Now()}
-	contacts <- touch.Contact{Down: false, X: 1200, Y: 400, Time: time.Now().Add(80 * time.Millisecond)}
+	tapAt := func(x, y int) {
+		contacts <- touch.Contact{Down: true, X: x, Y: y, Time: time.Now()}
+		contacts <- touch.Contact{Down: false, X: x, Y: y, Time: time.Now().Add(80 * time.Millisecond)}
+	}
+	tapAt(640, 400)
+	waitFor(t, "controls", func() bool { return strings.Contains(a.Screen(), "|controls:") })
+	waitFor(t, "touched tap", func() bool { e, _, _ := fs.snapshot(); return hasEvent(e, "touched", "tap", "") })
+	if shown() != first {
+		t.Fatal("opening the controls moved the slideshow")
+	}
+	nextBtn, _ := render.ControlRect(1280, 800, render.ControlsState{}, "next")
+	c := nextBtn.Min.Add(nextBtn.Size().Div(2))
+	tapAt(c.X, c.Y)
 	waitFor(t, "touched next", func() bool { e, _, _ := fs.snapshot(); return hasEvent(e, "touched", "next", "") })
 	waitFor(t, "next photo", func() bool { return shown() != first && strings.HasPrefix(a.Screen(), "photo:") })
 	second := shown()
+	// A tap on empty space puts the controls away and shows the photo plainly.
+	tapAt(640, 160)
+	waitFor(t, "controls away", func() bool { return !strings.Contains(a.Screen(), "|controls:") })
+	if shown() != second {
+		t.Fatal("closing the controls moved the slideshow")
+	}
 	if !near(centreColor(disp), photoColors[second]) {
 		t.Fatalf("after next: %v, want %v", centreColor(disp), photoColors[second])
-	}
-
-	// A middle tap is a touch but not a move.
-	contacts <- touch.Contact{Down: true, X: 640, Y: 400, Time: time.Now()}
-	contacts <- touch.Contact{Down: false, X: 640, Y: 400, Time: time.Now().Add(80 * time.Millisecond)}
-	waitFor(t, "touched tap", func() bool { e, _, _ := fs.snapshot(); return hasEvent(e, "touched", "tap", "") })
-	if shown() != second {
-		t.Fatal("middle tap moved the slideshow")
 	}
 
 	// Command next from the app → acts, then done is posted.
@@ -409,7 +419,7 @@ func TestHoldToReset(t *testing.T) {
 }
 
 // Touch zones: left third previous, right third next, middle tap.
-func TestTouchZonesPortrait(t *testing.T) {
+func TestControlsPortrait(t *testing.T) {
 	dir := t.TempDir()
 	st, _ := store.Open(dir)
 	id, _, _ := st.LoadIdentity()
@@ -422,20 +432,47 @@ func TestTouchZonesPortrait(t *testing.T) {
 	a.state = &api.State{Claimed: true, Orientation: "portrait"}
 	a.show.Shuffle = false
 	a.show.SetPlaylist([]string{"a", "b", "c"}, time.Now())
-	// Portrait on a landscape panel, turned 90° clockwise: the logical left edge (x=0) is the
-	// panel's top. A tap near the panel's top is logical left → previous.
-	a.onGesture(touch.Event{Kind: touch.Tap, X: 640, Y: 10})
+	// Portrait on a landscape panel: buttons are found in the logical (portrait) layout and
+	// tapped at the matching panel point.
+	r := a.rotation()
+	lw, lh := a.logicalSize(r)
+	tap := func(action string) {
+		t.Helper()
+		rect, ok := render.ControlRect(lw, lh, a.controlsState(lw, lh, time.Now()), action)
+		if !ok {
+			t.Fatalf("no %s control", action)
+		}
+		c := rect.Min.Add(rect.Size().Div(2))
+		px, py := r.ToPanel(c.X, c.Y, lw, lh)
+		a.onGesture(touch.Event{Kind: touch.Tap, X: px, Y: py})
+	}
+	a.onGesture(touch.Event{Kind: touch.Tap, X: 640, Y: 400}) // opens the controls
+	if a.controlsUntil.IsZero() || a.show.Current() != "a" {
+		t.Fatalf("controls %v, photo %s", a.controlsUntil, a.show.Current())
+	}
+	tap("previous")
 	if a.show.Current() != "c" {
 		t.Fatalf("got %s, want previous (c)", a.show.Current())
 	}
-	a.onGesture(touch.Event{Kind: touch.Tap, X: 640, Y: 790})
+	tap("next")
 	if a.show.Current() != "a" {
 		t.Fatalf("got %s, want next (a)", a.show.Current())
 	}
-	a.onGesture(touch.Event{Kind: touch.Tap, X: 640, Y: 400})
+	tap("pause")
+	if !a.show.Paused() {
+		t.Fatal("pause didn't hold the slideshow")
+	}
+	tap("every:300")
+	if a.show.Interval != 5*time.Minute {
+		t.Fatalf("interval %s", a.show.Interval)
+	}
 	evs := q.Snapshot()
-	if len(evs) != 3 || evs[0].Detail != "previous" || evs[1].Detail != "next" || evs[2].Detail != "tap" {
-		t.Fatalf("%+v", evs)
+	var got []string
+	for _, e := range evs {
+		got = append(got, e.Detail)
+	}
+	if strings.Join(got, ",") != "tap,previous,next,pause,every:300" {
+		t.Fatalf("events %v", got)
 	}
 }
 

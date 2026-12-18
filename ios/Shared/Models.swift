@@ -100,11 +100,16 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
     var showLocation: Bool
     /// The way the frame last said it's standing (landscape or portrait); nil until it says.
     var standing: Orientation?
+    /// Anyone at the frame can add a photo through the QR code on its touch controls.
+    var guestUploads: Bool
+    /// Photos someone hid from this frame's screen.
+    var hiddenCount: Int
 
     init(id: String, name: String, orientation: Orientation = .landscape, intervalSeconds: Int = 60,
          nightOff: NightOff? = nil, awake: Bool = true, online: Bool = true, lastSeenAt: Date? = nil,
          albumIds: [String] = [], current: CurrentPhoto? = nil, model: String? = nil, screen: Screen? = nil,
-         hasMotionSensor: Bool = false, showCaptions: Bool = true, showLocation: Bool = true) {
+         hasMotionSensor: Bool = false, showCaptions: Bool = true, showLocation: Bool = true,
+         guestUploads: Bool = true, hiddenCount: Int = 0) {
         self.id = id
         self.name = name
         self.orientation = orientation
@@ -120,6 +125,8 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
         self.hasMotionSensor = hasMotionSensor
         self.showCaptions = showCaptions
         self.showLocation = showLocation
+        self.guestUploads = guestUploads
+        self.hiddenCount = hiddenCount
     }
 
     init(from decoder: Decoder) throws {
@@ -140,6 +147,8 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
         hasMotionSensor = try c.decodeIfPresent(Bool.self, forKey: .hasMotionSensor) ?? false
         showCaptions = try c.decodeIfPresent(Bool.self, forKey: .showCaptions) ?? true
         showLocation = try c.decodeIfPresent(Bool.self, forKey: .showLocation) ?? true
+        guestUploads = try c.decodeIfPresent(Bool.self, forKey: .guestUploads) ?? true
+        hiddenCount = try c.decodeIfPresent(Int.self, forKey: .hiddenCount) ?? 0
     }
 
     enum Status: Hashable, Sendable {
@@ -172,9 +181,11 @@ struct FramePatch: Encodable, Equatable, Sendable {
     var albumIds: [String]?
     var showCaptions: Bool?
     var showLocation: Bool?
+    var guestUploads: Bool?
 
     init(name: String? = nil, orientation: Orientation? = nil, intervalSeconds: Int? = nil,
-         nightOff: NightOff?? = nil, albumIds: [String]? = nil, showCaptions: Bool? = nil, showLocation: Bool? = nil) {
+         nightOff: NightOff?? = nil, albumIds: [String]? = nil, showCaptions: Bool? = nil, showLocation: Bool? = nil,
+         guestUploads: Bool? = nil) {
         self.name = name
         self.orientation = orientation
         self.intervalSeconds = intervalSeconds
@@ -182,9 +193,10 @@ struct FramePatch: Encodable, Equatable, Sendable {
         self.albumIds = albumIds
         self.showCaptions = showCaptions
         self.showLocation = showLocation
+        self.guestUploads = guestUploads
     }
 
-    enum CodingKeys: String, CodingKey { case name, orientation, intervalSeconds, nightOff, albumIds, showCaptions, showLocation }
+    enum CodingKeys: String, CodingKey { case name, orientation, intervalSeconds, nightOff, albumIds, showCaptions, showLocation, guestUploads }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -197,6 +209,7 @@ struct FramePatch: Encodable, Equatable, Sendable {
         try c.encodeIfPresent(albumIds, forKey: .albumIds)
         try c.encodeIfPresent(showCaptions, forKey: .showCaptions)
         try c.encodeIfPresent(showLocation, forKey: .showLocation)
+        try c.encodeIfPresent(guestUploads, forKey: .guestUploads)
     }
 }
 
@@ -282,6 +295,31 @@ struct NewAlbum: Codable, Hashable, Sendable {
 }
 
 /// Where a caption sits on the frame, relative to the screen as hung.
+/// How a frame shows a photo: covering the screen, the whole photo, or chosen by its shape.
+enum PhotoFit: String, Codable, CaseIterable, Hashable, Sendable {
+    case auto, cover, whole
+
+    init(from decoder: Decoder) throws {
+        self = PhotoFit(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .auto
+    }
+
+    var label: String {
+        switch self {
+        case .auto: "Auto"
+        case .cover: "Cover the screen"
+        case .whole: "Whole photo"
+        }
+    }
+
+    /// What auto means for a photo of this shape on a screen of this aspect ratio: cover when the
+    /// shapes are within 1.34× of each other, as the frame decides.
+    func resolved(photoAspect: CGFloat, screenAspect: CGFloat) -> PhotoFit {
+        guard self == .auto, photoAspect > 0, screenAspect > 0 else { return self == .auto ? .cover : self }
+        let r = photoAspect / screenAspect
+        return max(r, 1 / r) <= 1.34 ? .cover : .whole
+    }
+}
+
 enum CaptionPosition: String, Codable, CaseIterable, Hashable, Sendable {
     case topLeft, topCenter, topRight, bottomLeft, bottomCenter, bottomRight
 
@@ -351,10 +389,11 @@ struct Photo: Codable, Identifiable, Hashable, Sendable {
     /// A place name worked out on the phone, such as "Pismo Beach, California".
     var location: String?
     var captionPosition: CaptionPosition
+    var fit: PhotoFit
 
     init(id: String, albumId: String, width: Int = 0, height: Int = 0, takenAt: Date? = nil,
          addedAt: Date? = nil, sourceId: String? = nil, caption: String? = nil, location: String? = nil,
-         captionPosition: CaptionPosition = .default) {
+         captionPosition: CaptionPosition = .default, fit: PhotoFit = .auto) {
         self.id = id
         self.albumId = albumId
         self.width = width
@@ -365,6 +404,7 @@ struct Photo: Codable, Identifiable, Hashable, Sendable {
         self.caption = caption
         self.location = location
         self.captionPosition = captionPosition
+        self.fit = fit
     }
 
     var hasCaption: Bool { caption?.isEmpty == false }
@@ -381,6 +421,7 @@ struct Photo: Codable, Identifiable, Hashable, Sendable {
         caption = try c.decodeIfPresent(String.self, forKey: .caption).flatMap { $0.isEmpty ? nil : $0 }
         location = try c.decodeIfPresent(String.self, forKey: .location).flatMap { $0.isEmpty ? nil : $0 }
         captionPosition = try c.decodeIfPresent(CaptionPosition.self, forKey: .captionPosition) ?? .default
+        fit = try c.decodeIfPresent(PhotoFit.self, forKey: .fit) ?? .auto
     }
 }
 
@@ -391,23 +432,27 @@ struct PhotoPatch: Encodable, Equatable, Sendable {
     var caption: String??
     var location: String??
     var captionPosition: CaptionPosition?
+    var fit: PhotoFit?
 
-    init(caption: String?? = nil, location: String?? = nil, captionPosition: CaptionPosition? = nil) {
+    init(caption: String?? = nil, location: String?? = nil, captionPosition: CaptionPosition? = nil,
+         fit: PhotoFit? = nil) {
         self.caption = caption
         self.location = location
         self.captionPosition = captionPosition
+        self.fit = fit
     }
 
     /// The patch that turns `old` into the given values, with blank text sent as null.
-    init(from old: Photo, caption: String?, location: String?, position: CaptionPosition) {
+    init(from old: Photo, caption: String?, location: String?, position: CaptionPosition, fit: PhotoFit? = nil) {
         let caption = Caption.clean(caption)
         let location = Caption.clean(location)
         self.init(caption: caption != old.caption ? .some(caption) : nil,
                   location: location != old.location ? .some(location) : nil,
-                  captionPosition: position != old.captionPosition ? position : nil)
+                  captionPosition: position != old.captionPosition ? position : nil,
+                  fit: fit.flatMap { $0 != old.fit ? $0 : nil })
     }
 
-    var isEmpty: Bool { caption == nil && location == nil && captionPosition == nil }
+    var isEmpty: Bool { caption == nil && location == nil && captionPosition == nil && fit == nil }
 
     /// The photo after this patch, for showing the change before the server answers.
     func applied(to photo: Photo) -> Photo {
@@ -415,10 +460,11 @@ struct PhotoPatch: Encodable, Equatable, Sendable {
         if let caption { out.caption = caption }
         if let location { out.location = location }
         if let captionPosition { out.captionPosition = captionPosition }
+        if let fit { out.fit = fit }
         return out
     }
 
-    enum CodingKeys: String, CodingKey { case caption, location, captionPosition }
+    enum CodingKeys: String, CodingKey { case caption, location, captionPosition, fit }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -429,6 +475,7 @@ struct PhotoPatch: Encodable, Equatable, Sendable {
             if let value = location { try c.encode(value, forKey: .location) } else { try c.encodeNil(forKey: .location) }
         }
         try c.encodeIfPresent(captionPosition, forKey: .captionPosition)
+        try c.encodeIfPresent(fit, forKey: .fit)
     }
 }
 

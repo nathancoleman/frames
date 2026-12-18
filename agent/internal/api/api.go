@@ -71,6 +71,7 @@ type State struct {
 	ShowLocation    *bool     `json:"showLocation"`
 	Playlist        []Item    `json:"playlist"`
 	Commands        []Command `json:"commands"`
+	GuestURL        string    `json:"guestUrl"` // the QR code on the controls for adding a photo
 }
 
 // Item returns the playlist entry for a photo.
@@ -249,6 +250,30 @@ func (c *Client) State(ctx context.Context, rev int64) (State, error) {
 	return st, decode(resp, &st)
 }
 
+// SetInterval changes the frame's interval from its own controls.
+func (c *Client) SetInterval(ctx context.Context, seconds int) error {
+	return c.send(ctx, "PATCH", "/frame/v1/settings", map[string]int{"intervalSeconds": seconds})
+}
+
+// HidePhoto stops this frame showing a photo.
+func (c *Client) HidePhoto(ctx context.Context, photoID string) error {
+	return c.send(ctx, "POST", "/frame/v1/photos/"+url.PathEscape(photoID)+"/hide", nil)
+}
+
+// SetPhotoFit changes how a photo is shown: "cover" or "whole".
+func (c *Client) SetPhotoFit(ctx context.Context, photoID, fit string) error {
+	return c.send(ctx, "PATCH", "/frame/v1/photos/"+url.PathEscape(photoID), map[string]string{"fit": fit})
+}
+
+func (c *Client) send(ctx context.Context, method, path string, body any) error {
+	resp, err := c.do(ctx, method, path, body, true, 20*time.Second)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
 func (c *Client) Done(ctx context.Context, commandID string) error {
 	resp, err := c.do(ctx, "POST", "/frame/v1/commands/"+url.PathEscape(commandID)+"/done", nil, true, 20*time.Second)
 	if err != nil {
@@ -258,7 +283,6 @@ func (c *Client) Done(ctx context.Context, commandID string) error {
 	return nil
 }
 
-// Photo downloads a photo cropped to fill w×h.
 // Photo fetches a photo sized for a w×h screen: fit "fill" crops it to exactly w×h, "contain"
 // scales the whole photo to fit inside.
 func (c *Client) Photo(ctx context.Context, photoID string, w, h int, fit string) ([]byte, error) {

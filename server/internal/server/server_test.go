@@ -1088,6 +1088,14 @@ func TestHideAndIntervalFromFrame(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, h.do("DELETE", "/api/frames/"+f.id+"/hidden", u.auth, nil).status)
 	assert.Len(t, h.state(f, -1).Playlist, 2)
 
+	require.Equal(t, http.StatusNoContent, h.do("PATCH", "/frame/v1/photos/"+p1.ID, f.auth(), map[string]any{"fit": "whole"}).status)
+	for _, it := range h.state(f, -1).Playlist {
+		if it.PhotoID == p1.ID {
+			assert.Equal(t, "whole", it.Fit)
+		}
+	}
+	assert.Equal(t, http.StatusBadRequest, h.do("PATCH", "/frame/v1/photos/"+p1.ID, f.auth(), map[string]any{"fit": "zoom"}).status)
+
 	require.Equal(t, http.StatusNoContent, h.do("PATCH", "/frame/v1/settings", f.auth(), map[string]any{"intervalSeconds": 300}).status)
 	assert.Equal(t, 300, h.state(f, -1).IntervalSeconds)
 	assert.Equal(t, http.StatusBadRequest, h.do("PATCH", "/frame/v1/settings", f.auth(), map[string]any{"intervalSeconds": 3}).status)

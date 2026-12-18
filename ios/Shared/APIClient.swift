@@ -112,6 +112,11 @@ final class APIClient: Sendable {
         try await sendNoContent("DELETE", "/api/frames/\(escaped(id))")
     }
 
+    /// Shows every photo hidden from a frame's screen again.
+    func unhidePhotos(frameId: String) async throws {
+        try await sendNoContent("DELETE", "/api/frames/\(escaped(frameId))/hidden")
+    }
+
     func sendCommand(frameId: String, action: FrameAction, photoId: String? = nil) async throws {
         struct Body: Encodable { var action: FrameAction; var photoId: String? }
         try await sendNoContent("POST", "/api/frames/\(escaped(frameId))/commands", json: Body(action: action, photoId: photoId))

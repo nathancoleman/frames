@@ -68,6 +68,7 @@ type Slideshow struct {
 	manual  *bool
 	lastWin bool
 	started bool
+	paused  bool // held on the current photo from the frame's controls
 }
 
 func New(shuffle bool, loc *time.Location, seed int64) *Slideshow {
@@ -214,11 +215,25 @@ func (s *Slideshow) Tick(now time.Time) (photo, awake bool) {
 		want = *s.manual
 	}
 	awake = s.setAwake(want, now)
-	if s.awake && len(s.order) > 1 && !s.next.IsZero() && !now.Before(s.next) {
+	if s.awake && !s.paused && len(s.order) > 1 && !s.next.IsZero() && !now.Before(s.next) {
 		s.step(1, now)
 		photo = true
 	}
 	return photo, awake
+}
+
+// Paused reports whether the slideshow is holding on the current photo.
+func (s *Slideshow) Paused() bool { return s.paused }
+
+// SetPaused holds the current photo, or lets the slideshow move on a full interval from now.
+func (s *Slideshow) SetPaused(on bool, now time.Time) {
+	if on == s.paused {
+		return
+	}
+	s.paused = on
+	if !on {
+		s.next = now.Add(s.Interval)
+	}
 }
 
 // Wake and Sleep are manual overrides (the phone, a touch, or the server's awake flag).

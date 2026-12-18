@@ -189,6 +189,17 @@ final class AppModel {
         }
     }
 
+    /// Brings back the photos someone hid from a frame's screen.
+    func unhidePhotos(_ frameId: String) async {
+        do {
+            try await api.unhidePhotos(frameId: frameId)
+            if let i = frames.firstIndex(where: { $0.id == frameId }) { frames[i].hiddenCount = 0 }
+        } catch {
+            show(error)
+        }
+        await refreshFrame(frameId)
+    }
+
     func command(_ id: String, _ action: FrameAction, photoId: String? = nil) async {
         if action == .sleep || action == .wake, let i = frames.firstIndex(where: { $0.id == id }) {
             frames[i].awake = action == .wake
@@ -484,9 +495,9 @@ final class AppModel {
     /// photo goes back to how it was if the server says no. Blank text clears a field.
     @discardableResult
     func updateCaption(_ photoId: String, in albumId: String, caption: String?, location: String?,
-                       position: CaptionPosition) async -> Bool {
+                       position: CaptionPosition, fit: PhotoFit? = nil) async -> Bool {
         guard let before = photo(photoId, in: albumId) else { return false }
-        let patch = PhotoPatch(from: before, caption: caption, location: location, position: position)
+        let patch = PhotoPatch(from: before, caption: caption, location: location, position: position, fit: fit)
         guard !patch.isEmpty else { return true }
         replace(patch.applied(to: before))
         do {

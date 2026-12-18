@@ -19,6 +19,7 @@ struct CaptionEditor: View {
     @State private var caption = ""
     @State private var location = ""
     @State private var position = CaptionPosition.default
+    @State private var fit = PhotoFit.auto
     @State private var drag: CGSize = .zero
     @State private var loaded = false
     @FocusState private var focus: Field?
@@ -58,7 +59,7 @@ struct CaptionEditor: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .paperBackground()
-            .navigationTitle("Caption")
+            .navigationTitle("Photo")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -84,7 +85,18 @@ struct CaptionEditor: View {
     private var preview: some View {
         Color.clear
             .aspectRatio(aspect, contentMode: .fit)
-            .overlay { RemoteImage(photoId: photoId, size: .large, placeholder: Color(white: 0.1)) }
+            .overlay {
+                // Show it the way the frame will: covering the screen, or whole over a blurred copy.
+                if shownFit == .whole {
+                    ZStack {
+                        RemoteImage(photoId: photoId, size: .large, placeholder: Color(white: 0.1))
+                            .blur(radius: 18).brightness(-0.25).clipped()
+                        RemoteImage(photoId: photoId, size: .large, placeholder: .clear, contentMode: .fit)
+                    }
+                } else {
+                    RemoteImage(photoId: photoId, size: .large, placeholder: Color(white: 0.1))
+                }
+            }
             .overlay {
                 GeometryReader { geo in
                     let metrics = CaptionMetrics(size: geo.size)
@@ -204,8 +216,29 @@ struct CaptionEditor: View {
 
     // MARK: Fields
 
+    /// The fit the preview shows: auto worked out for this photo on the preview frame.
+    private var shownFit: PhotoFit {
+        guard let photo, photo.height > 0 else { return fit == .whole ? .whole : .cover }
+        return fit.resolved(photoAspect: CGFloat(photo.width) / CGFloat(photo.height), screenAspect: aspect)
+    }
+
+    private var fitPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("On the frame").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            ChoiceControl(options: PhotoFit.allCases, selection: $fit.animation(.smooth), label: \.label)
+                .padding(4)
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Text(fit == .auto ? "Covers the screen when the photo's shape is close to the frame's, otherwise shows the whole photo."
+                 : fit == .cover ? "Fills the screen, trimming the edges that don't fit."
+                 : "Shows all of the photo, with a soft blurred copy behind it.")
+                .font(.footnote)
+                .foregroundStyle(Theme.secondary)
+        }
+    }
+
     private var fields: some View {
         VStack(alignment: .leading, spacing: 16) {
+            fitPicker
             VStack(alignment: .leading, spacing: 6) {
                 TextField("Add a caption", text: $caption, axis: .vertical)
                     .lineLimit(2...5)
@@ -275,11 +308,12 @@ struct CaptionEditor: View {
         caption = photo.caption ?? ""
         location = photo.location ?? ""
         position = photo.captionPosition
+        fit = photo.fit
     }
 
     private func save() {
-        let (photoId, albumId, caption, location, position) = (photoId, albumId, caption, location, position)
-        Task { await model.updateCaption(photoId, in: albumId, caption: caption, location: location, position: position) }
+        let (photoId, albumId, caption, location, position, fit) = (photoId, albumId, caption, location, position, fit)
+        Task { await model.updateCaption(photoId, in: albumId, caption: caption, location: location, position: position, fit: fit) }
         dismiss()
     }
 }

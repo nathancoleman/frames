@@ -41,10 +41,10 @@ type LinuxConfig struct {
 	WifiUID       int    // if >0, chown the config + run dirs to this uid:gid. Android's system
 	// wpa_supplicant/hostapd drop to the "wifi" user (1010) right after start and then can't read
 	// root-owned 0600 configs ("Permission denied", exit 255). Mainline runs as root: leave 0.
-	Country       string
-	Channel       int
-	Hostname      string
-	JoinTimeout   time.Duration
+	Country     string
+	Channel     int
+	Hostname    string
+	JoinTimeout time.Duration
 	// OnLease is called with each new lease (to set DNS servers).
 	OnLease func(dhcp.LeaseInfo)
 	Logf    func(string, ...any)

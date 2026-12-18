@@ -324,6 +324,34 @@ struct FrameDetailView: View {
                 }
                 .tint(Theme.accent)
                 .sensoryFeedback(.selection, trigger: frame.showLocation)
+                Divider().overlay(Theme.hairline)
+                Toggle(isOn: Binding(get: { frame.guestUploads }, set: { on in
+                    Task { await model.update(frame.id, FramePatch(guestUploads: on)) { $0.guestUploads = on } }
+                })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Let visitors add photos").foregroundStyle(Theme.ink)
+                        Text("Tapping the frame shows a code anyone there can scan to add a photo. It changes daily.")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+                .tint(Theme.accent)
+                .sensoryFeedback(.selection, trigger: frame.guestUploads)
+                if frame.hiddenCount > 0 {
+                    Divider().overlay(Theme.hairline)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(frame.hiddenCount == 1 ? "1 photo hidden" : "\(frame.hiddenCount) photos hidden")
+                                .foregroundStyle(Theme.ink)
+                            Text("Someone hid them from this frame's screen.")
+                                .font(.footnote)
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        Spacer()
+                        Button("Show again") { Task { await model.unhidePhotos(frame.id) } }
+                            .font(.subheadline.weight(.semibold))
+                    }
+                }
             }
             .card()
         }

@@ -181,3 +181,23 @@ func TestCommands(t *testing.T) {
 		t.Fatal("manual next didn't restart the interval")
 	}
 }
+
+func TestPause(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	s := New(false, time.UTC, 1)
+	s.Interval = time.Minute
+	s.SetPlaylist([]string{"a", "b", "c"}, now)
+	s.Tick(now)
+	first := s.Current()
+	s.SetPaused(true, now)
+	if photo, _ := s.Tick(now.Add(5 * time.Minute)); photo || s.Current() != first {
+		t.Fatalf("moved while paused: %s", s.Current())
+	}
+	s.SetPaused(false, now.Add(5*time.Minute))
+	if photo, _ := s.Tick(now.Add(5*time.Minute + 30*time.Second)); photo {
+		t.Fatal("moved before a full interval after resuming")
+	}
+	if photo, _ := s.Tick(now.Add(6 * time.Minute)); !photo {
+		t.Fatal("didn't move a full interval after resuming")
+	}
+}

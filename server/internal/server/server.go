@@ -138,6 +138,7 @@ func New(st *store.Store, ph *photos.Store, cfg Config) *Server {
 	mux.HandleFunc("POST /frame/v1/events", s.frame(s.frameEvents))
 	mux.HandleFunc("PATCH /frame/v1/settings", s.frame(s.frameSettings))
 	mux.HandleFunc("POST /frame/v1/photos/{id}/hide", s.frame(s.frameHide))
+	mux.HandleFunc("PATCH /frame/v1/photos/{id}", s.frame(s.framePhotoFit))
 
 	// The page a frame's QR code opens, for anyone at the frame to add a photo.
 	mux.HandleFunc("GET /g/{token}", s.guestPageView)

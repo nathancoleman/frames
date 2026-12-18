@@ -169,7 +169,7 @@ func itoa(n int) string {
 func TestFitFor(t *testing.T) {
 	for _, c := range []struct {
 		pw, ph, w, h int
-		want       string
+		want         string
 	}{
 		{4032, 3024, 1280, 800, "fill"},    // 4:3 on a landscape 16:10 screen
 		{3024, 4032, 800, 1280, "fill"},    // 3:4 on a portrait screen

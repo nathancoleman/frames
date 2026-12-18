@@ -96,6 +96,7 @@ means the frame should say `hello` again. `Authorization: Frame <frameId>.<secre
 | POST | `/frame/v1/commands/{id}/done` | | `204` |
 | GET | `/frame/v1/photos/{photoId}?w=&h=&fit=fill` | | JPEG cropped to fill exactly w×h (16–2048 each); `fit=contain` scales to fit; without `w` and `h`, the `large` size. A photo's `fit` decides: `cover` fills the screen, `whole` shows all of it over a blurred copy of itself, `auto` fills when the photo's shape is within 1.34× of the screen's (from the playlist's `width`/`height`) and shows it whole otherwise |
 | PATCH | `/frame/v1/settings` | `{intervalSeconds}` (10–86400), changed on the frame's own screen | `204` |
+| PATCH | `/frame/v1/photos/{photoId}` | `{fit}` (`cover`/`whole`/`auto`), from the frame's controls | `204` |
 | POST | `/frame/v1/photos/{photoId}/hide` | | `204`; the frame stops showing that photo (bumps `rev`) |
 | POST | `/frame/v1/events` | `{events: [{kind, at, detail?, photoId?}]}` | `204` |
 

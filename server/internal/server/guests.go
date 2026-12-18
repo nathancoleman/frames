@@ -187,3 +187,30 @@ func (s *Server) unhidePhotos(w http.ResponseWriter, r *http.Request, sess sessi
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// framePhotoFit changes how a photo is shown (cover or whole) from the frame's controls.
+func (s *Server) framePhotoFit(w http.ResponseWriter, r *http.Request, frameID string) {
+	var body struct {
+		Fit string `json:"fit"`
+	}
+	if !readJSON(w, r, maxJSON, &body) {
+		return
+	}
+	if !store.Fits[body.Fit] {
+		writeError(w, http.StatusBadRequest, fitError)
+		return
+	}
+	f, err := s.store.FrameByID(r.Context(), frameID)
+	if err == nil && f.HouseholdID == "" {
+		err = store.ErrNotFound
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if _, err := s.store.UpdatePhoto(r.Context(), f.HouseholdID, r.PathValue("id"), store.PhotoPatch{Fit: &body.Fit}); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
