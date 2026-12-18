@@ -30,7 +30,7 @@ exist otherwise. `GET /up` is the health check.
 ### Frames
 
 `Frame = {id, name, orientation, intervalSeconds, nightOff, awake, online, lastSeenAt,
-albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation, standing?, guestUploads, hiddenCount}`
+albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation, standing?, guestUploads, hiddenCount, paused}`
 
 - `showCaptions`, `showLocation`: booleans, default `true`. Settable with PATCH.
 
@@ -46,7 +46,8 @@ albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation, s
 | POST | `/api/frames/claim` | `{frameId, claimKey, name, orientation?}`. Without `orientation`, a new frame gets `auto` if it has a motion sensor, else `landscape`; a frame the household already has keeps its own | `201 Frame`; `404` frame hasn't checked in yet (retry); `401` wrong key; `409` claimed by another household; `429` after 5 wrong keys for that frame in an hour |
 | PATCH | `/api/frames/{id}` | any of `name, orientation, intervalSeconds (10–86400), nightOff, albumIds, showCaptions, showLocation, guestUploads` | `Frame` |
 | DELETE | `/api/frames/{id}` | | `204`; the frame forgets its photos and shows its setup screen |
-| POST | `/api/frames/{id}/commands` | `{action: next\|previous\|show\|sleep\|wake, photoId?}` | `202` |
+| POST | `/api/frames/{id}/commands` | `{action: next\|previous\|show\|sleep\|wake\|pause\|play, photoId?}` | `202` |
+| POST | `/api/frames/{id}/hidden` | `{photoId}` | `204`; the frame stops showing that photo |
 | DELETE | `/api/frames/{id}/hidden` | | `204`; shows again every photo hidden from the frame's screen (`hiddenCount` goes to 0) |
 | GET | `/api/frames/{id}/events?limit=20` | | `{events: [{kind, at, detail, photoId?}]}` newest first; also the server's own `online`/`offline` events |
 
@@ -100,7 +101,7 @@ means the frame should say `hello` again. `Authorization: Frame <frameId>.<secre
 | POST | `/frame/v1/photos/{photoId}/hide` | | `204`; the frame stops showing that photo (bumps `rev`) |
 | POST | `/frame/v1/events` | `{events: [{kind, at, detail?, photoId?}]}` | `204` |
 
-Event `kind`: `touched` (detail: `previous`/`next`/`tap`/`wake`), `moved`, `turned` (detail: `landscape`/`portrait`, sent when the way the photos show changes; sets the frame's `standing`), `showing` (photoId),
+Event `kind`: `touched` (detail: `previous`/`next`/`tap`/`wake` or a control: `pause`, `play`, `hide`, `sleep`, `fit:…`, `every:…`), `moved`, `paused`/`resumed` (set the frame's `paused`), `turned` (detail: `landscape`/`portrait`, sent when the way the photos show changes; sets the frame's `standing`), `showing` (photoId),
 `slept`, `woke`. Each state request counts as a heartbeat; no request for 5 minutes = offline.
 
 The server sends push notifications for `touched` and `moved` (at most one per frame per minute
