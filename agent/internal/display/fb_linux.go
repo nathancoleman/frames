@@ -41,6 +41,7 @@ type Framebuffer struct {
 type backlight struct {
 	path  string
 	saved string
+	on    string // value to write for "on" when nothing was saved (max_brightness, or 255)
 }
 
 // OpenFramebuffer opens path and reads its geometry. rot turns the logical image onto the
@@ -85,7 +86,20 @@ func OpenFramebuffer(path string, rot geom.Rotation, logf func(string, ...any)) 
 	d.buf = make([]byte, format.PageSize())
 	matches, _ := filepath.Glob("/sys/class/backlight/*/brightness")
 	for _, m := range matches {
-		d.backlight = append(d.backlight, backlight{path: m})
+		on := "255"
+		if max, err := os.ReadFile(filepath.Join(filepath.Dir(m), "max_brightness")); err == nil {
+			on = strings.TrimSpace(string(max))
+		}
+		d.backlight = append(d.backlight, backlight{path: m, on: on})
+	}
+	// Allwinner/sunxi boards (e.g. the PF1007L) have no /sys/class/backlight; the disp driver
+	// exposes the backlight level at /sys/class/disp/disp/attr/lcdbl (0–255). Android's
+	// auto-brightness may have left it near zero, so we must drive it ourselves.
+	if len(d.backlight) == 0 {
+		const sunxi = "/sys/class/disp/disp/attr/lcdbl"
+		if _, err := os.Stat(sunxi); err == nil {
+			d.backlight = append(d.backlight, backlight{path: sunxi, on: "255"})
+		}
 	}
 	logf("framebuffer %s %q: %dx%d (virtual %dx%d, offset %d,%d) %d bpp, line %d, R%d/%d G%d/%d B%d/%d A%d/%d, rotate %d -> logical %dx%d",
 		path, fix.ID, v.XRes, v.YRes, v.XResVirtual, v.YResVirtual, v.XOffset, v.YOffset, v.BitsPerPixel, fix.LineLength,
@@ -140,9 +154,7 @@ func (d *Framebuffer) SetPower(on bool) error {
 		} else {
 			val := b.saved
 			if val == "" {
-				if max, err := os.ReadFile(filepath.Join(filepath.Dir(b.path), "max_brightness")); err == nil {
-					val = strings.TrimSpace(string(max))
-				}
+				val = b.on
 			}
 			if val != "" {
 				_ = os.WriteFile(b.path, []byte(val), 0)

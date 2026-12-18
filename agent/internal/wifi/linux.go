@@ -344,6 +344,16 @@ func (l *Linux) Scan() ([]Network, error) {
 // quoteHex encodes an SSID as wpa_supplicant's unquoted hex form, which needs no escaping.
 func quoteHex(s string) string { return hex.EncodeToString([]byte(s)) }
 
+// isHexPSK reports whether s is a 64-character hex string, i.e. an already-derived WPA PSK
+// rather than a plaintext passphrase.
+func isHexPSK(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
 func (l *Linux) Join(ctx context.Context, ssid, password string) error {
 	l.mu.Lock()
 	if l.mode == modeAP {
@@ -378,6 +388,9 @@ func (l *Linux) Join(ctx context.Context, ssid, password string) error {
 	set := []string{"ssid " + quoteHex(ssid), "scan_ssid 1"}
 	if password == "" {
 		set = append(set, "key_mgmt NONE")
+	} else if isHexPSK(password) {
+		// A 64-hex pre-derived PSK (e.g. seeded from an existing wpa_supplicant.conf): use as-is.
+		set = append(set, "key_mgmt WPA-PSK", "psk "+password)
 	} else {
 		psk, err := pbkdf2.Key(sha1.New, password, []byte(ssid), 4096, 32)
 		if err != nil {

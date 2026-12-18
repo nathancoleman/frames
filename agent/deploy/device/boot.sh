@@ -42,6 +42,16 @@ log "zygote is $(getprop init.svc.zygote) after ${i}s; stopping the framework"
 stop
 sleep 2
 
+# Android's Wi-Fi daemons survive a bare `stop` and keep wlan0, so the agent's own
+# wpa_supplicant exits 255. Stop them and free the interface. pidof is unreliable on some
+# frames (it can list every pid), so match on ps output instead.
+stop wpa_supplicant 2>/dev/null
+stop p2p_supplicant 2>/dev/null
+for p in $(ps 2>/dev/null | awk '/wpa_supplicant|p2p_supplicant|wificond|dhcpcd/ && !/awk/ {print $2}'); do
+    kill -9 "$p" 2>/dev/null
+done
+sleep 1
+
 n=0
 while true; do
     # netd may have rewritten the tables before it stopped; put ours back each time.
