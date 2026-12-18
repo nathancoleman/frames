@@ -1,0 +1,54 @@
+# Notes for coding agents
+
+Read `README.md` first for what the parts are and how to run them. This file holds the rules and
+the hardware lessons that the code alone won't tell you.
+
+## Working rules
+
+- `docs/api.md` is the contract between the iOS app, the server and the agent. Change it first,
+  then the parts that implement it.
+- Frames can stand on tables or hang on walls. Never write "on the wall" in UI or docs.
+- Tests: `make -C agent test`, `go test ./...` in `server/`, and the `FramesTests` scheme in
+  `ios/` (regenerate the project with `xcodegen` after adding files).
+- Deploy the server with `server/bin/deploy`. Install the agent on a frame with
+  `agent/deploy/install.sh --board <board> [--lan-adb]`, and run it with `--dry-run` first.
+
+## Frame device scripts (`agent/deploy/device/`)
+
+These run under the frame's minimal Android shell:
+
+- **No `awk`** on the PF1007L, **`pidof` lists every pid**, and **`sed` can hang**. Find processes by
+  reading `ps` output in a `while read` loop.
+- `iptables` must use `-w`: Android's `netd` holds the xtables lock at boot.
+- Killing `frame-agent` by hand used to strand Wi-Fi. The agent now stops leftover
+  `wpa_supplicant`/`hostapd` at start, but rebooting is still the safe way to restart it.
+
+## PF1007L (Allwinner A33, Android 6.0.1, AIC8800 Wi-Fi)
+
+Learned bringing up the first unit. Each is handled in code; don't undo them without testing on
+hardware.
+
+- **Display noise:** SurfaceFlinger points disp2 layer 0 at its own buffer through `/dev/disp`.
+  Once `boot.sh` stops the framework, that buffer is freed but the layer keeps scanning it. The
+  agent repoints the layer to fb0's `smem_start` at startup
+  (`internal/display/sunxi_linux.go`: `DISP_LAYER_GET_INFO`/`SET_INFO` 0x43/0x42, address at byte
+  28). `cat /sys/class/disp/disp/attr/sys` shows the live layer address.
+- **Backlight:** there's no `/sys/class/backlight`. It's `/sys/class/disp/disp/attr/lcdbl` (0–255),
+  and Android may leave it near zero.
+- **Wi-Fi permissions:** the system `wpa_supplicant`/`hostapd` drop to uid 1010 (`wifi`). Hence
+  `--wifi-uid 1010`, a `0711` data dir, and config files and reply sockets owned by `wifi`.
+  Without these they fail with exit 255, or SCAN/ATTACH time out.
+- **No hotspot:** `hostapd` (AP mode) fails on the AIC8800, so phone-based Wi-Fi setup over the
+  frame's hotspot doesn't work on this board. Seed `/data/frames/wifi.json`
+  (`{"ssid","password"}`; the password may be plaintext or a 64-hex PSK) over adb instead.
+- **Accelerometer:** `--accel-axes -y,-x`, verified with the frame upright in landscape and in
+  portrait.
+- **Clock:** after a cold boot the clock reads 1970 until SNTP sets it. `SyncTime` runs before the
+  first TLS call.
+- **Finding it:** the IP and MAC change every boot (OUI `88:00:33`). Scan the LAN for an open
+  port 5555. Only one adb host can talk to it at a time; the other must `adb kill-server`.
+- **USB:** the port is USB-C for both power and data, with no CC resistors. Use an A-to-C cable
+  into a port that supplies 2 A. It didn't enumerate on a Mac through a bus-powered hub.
+- **Vendor software:** the stock app `com.efercro.os.aimor` takes remote root commands from
+  `imsconnect.efercro.com:7806`. Keep a stock unit off your Wi-Fi until `install.sh` has disabled
+  the vendor packages.
