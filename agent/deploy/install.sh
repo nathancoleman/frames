@@ -79,7 +79,7 @@ case "$BOARD" in
     pf1007l)
         # Panel is 800x1280 portrait shown at 1280x800; the boot logo is rotated 90. Unverified.
         EXPECT='sun8i|astar|a33|pf1007'
-        FLAGS="--rotate 90 --fb /dev/graphics/fb0 --iface wlan0 --wifi-uid 1010 --accel-axes -y,x"
+        FLAGS="--rotate 90 --fb /dev/graphics/fb0 --iface wlan0 --wifi-uid 1010 --accel-axes -y,-x"
         MODULE_GLOB='aic8800_fdrv.ko'
         ;;
     "") die "--board is required (biuframe or pf1007l). Identify the board in Settings > About first." ;;
