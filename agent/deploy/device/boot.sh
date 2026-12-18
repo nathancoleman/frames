@@ -40,6 +40,15 @@ while [ "$(getprop init.svc.zygote)" != "running" ] && [ $i -lt 120 ]; do
 done
 log "zygote is $(getprop init.svc.zygote) after ${i}s; stopping the framework"
 stop
+# The moment SurfaceFlinger is gone the display layer scans its freed buffer (noise), so take
+# the screen back with the boot splash before anything else.
+i=0
+while [ "$(getprop init.svc.surfaceflinger)" = "running" ] && [ $i -lt 30 ]; do
+    sleep 0.1
+    i=$((i + 1))
+done
+# shellcheck disable=SC2086
+$DIR/frame-agent $AGENT_FLAGS --splash >> $LOG 2>&1 || log "splash failed"
 sleep 2
 
 # Android's Wi-Fi daemons survive a bare `stop` and keep wlan0, so the agent's own

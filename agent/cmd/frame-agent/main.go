@@ -29,6 +29,7 @@ import (
 	"github.com/nathancoleman/frames/agent/internal/motion"
 	"github.com/nathancoleman/frames/agent/internal/netx"
 	"github.com/nathancoleman/frames/agent/internal/provision"
+	"github.com/nathancoleman/frames/agent/internal/render"
 	"github.com/nathancoleman/frames/agent/internal/sntp"
 	"github.com/nathancoleman/frames/agent/internal/store"
 	"github.com/nathancoleman/frames/agent/internal/sysinfo"
@@ -87,6 +88,7 @@ func main() {
 		previewAddr = flag.String("preview-addr", "", "--dev/--tv preview page (default localhost:8098; --tv: 127.0.0.1:8098, loopback only)")
 		devSize     = flag.String("dev-size", "1280x800", "--dev/--tv screen size")
 		showVersion = flag.Bool("version", false, "print the version and exit")
+		splashOnly  = flag.Bool("splash", false, "take the display, draw the boot splash and exit (boot.sh runs this the moment the framework stops)")
 	)
 	flag.Parse()
 	if *showVersion {
@@ -185,6 +187,13 @@ func main() {
 		model = sysinfo.Model()
 		fb, err := display.OpenFramebuffer(*fbPath, rot, logf)
 		must(err)
+		if *splashOnly {
+			w, h := fb.Size()
+			must(fb.Show(render.Splash(w, h)))
+			must(fb.SetPower(true))
+			fb.Close()
+			return
+		}
 		disp = fb
 		pw, ph := fb.PanelSize()
 		tr := rot
