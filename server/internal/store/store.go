@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS frames (
 	online           INTEGER NOT NULL DEFAULT 1,
 	last_seen_at     INTEGER,
 	current_photo_id TEXT NOT NULL DEFAULT '',
+	standing         TEXT NOT NULL DEFAULT '',
 	position         INTEGER NOT NULL DEFAULT 0,
 	rev              INTEGER NOT NULL DEFAULT 1,
 	created_at       INTEGER NOT NULL
@@ -179,6 +180,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create tables: %w", err)
+	}
+	if err := addColumns(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("add columns: %w", err)
 	}
 
 	return &Store{db: db, now: time.Now, onChange: func([]string) {}}, nil
@@ -291,4 +296,23 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// addColumns brings a database made before a column existed up to the schema. CREATE TABLE IF
+// NOT EXISTS leaves existing tables alone, so new columns are added here as well.
+func addColumns(ctx context.Context, db *sql.DB) error {
+	for _, c := range []struct{ table, column, def string }{
+		{"frames", "standing", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.ExecContext(ctx, "ALTER TABLE "+c.table+" ADD COLUMN "+c.column+" "+c.def); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

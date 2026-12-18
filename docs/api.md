@@ -30,7 +30,7 @@ exist otherwise. `GET /up` is the health check.
 ### Frames
 
 `Frame = {id, name, orientation, intervalSeconds, nightOff, awake, online, lastSeenAt,
-albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation}`
+albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation, standing?}`
 
 - `showCaptions`, `showLocation`: booleans, default `true`. Settable with PATCH.
 
@@ -95,7 +95,7 @@ means the frame should say `hello` again. `Authorization: Frame <frameId>.<secre
 | GET | `/frame/v1/photos/{photoId}?w=&h=&fit=fill` | | JPEG cropped to fill exactly w×h (16–2048 each); `fit=contain` scales to fit; without `w` and `h`, the `large` size. Frames fill the screen when a photo's shape is within 1.34× of the screen's (from the playlist's `width`/`height`), otherwise they fetch `contain` and show the whole photo over a blurred copy of itself |
 | POST | `/frame/v1/events` | `{events: [{kind, at, detail?, photoId?}]}` | `204` |
 
-Event `kind`: `touched` (detail: `previous`/`next`/`tap`/`wake`), `moved`, `showing` (photoId),
+Event `kind`: `touched` (detail: `previous`/`next`/`tap`/`wake`), `moved`, `turned` (detail: `landscape`/`portrait`, sent when the way the photos show changes; sets the frame's `standing`), `showing` (photoId),
 `slept`, `woke`. Each state request counts as a heartbeat; no request for 5 minutes = offline.
 
 The server sends push notifications for `touched` and `moved` (at most one per frame per minute

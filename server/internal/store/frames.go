@@ -52,6 +52,9 @@ type Frame struct {
 	HasMotionSensor bool       `json:"hasMotionSensor"`
 	ShowCaptions    bool       `json:"showCaptions"`
 	ShowLocation    bool       `json:"showLocation"`
+	// Standing is the way the frame last said it's showing photos, "landscape" or "portrait";
+	// empty until it says. With orientation auto it follows the frame being turned.
+	Standing string `json:"standing,omitempty"`
 
 	HouseholdID string `json:"-"`
 	Rev         int64  `json:"-"`
@@ -121,7 +124,8 @@ type FramePatch struct {
 
 const frameSelect = `SELECT f.id, f.name, f.orientation, f.interval_seconds, f.night_start, f.night_end,
 	f.awake, f.online, f.last_seen_at, f.model, f.screen_width, f.screen_height, f.has_motion,
-	f.show_captions, f.show_location, COALESCE(f.household_id, ''), f.rev, f.current_photo_id, COALESCE(p.album_id, '')
+	f.show_captions, f.show_location, COALESCE(f.household_id, ''), f.rev, f.current_photo_id, COALESCE(p.album_id, ''),
+	f.standing
 	FROM frames f LEFT JOIN photos p ON p.id = f.current_photo_id AND p.household_id = f.household_id `
 
 func scanFrame(row interface{ Scan(...any) error }) (Frame, error) {
@@ -130,7 +134,7 @@ func scanFrame(row interface{ Scan(...any) error }) (Frame, error) {
 	var lastSeen sql.NullInt64
 	err := row.Scan(&f.ID, &f.Name, &f.Orientation, &f.IntervalSeconds, &nightStart, &nightEnd,
 		&f.Awake, &f.Online, &lastSeen, &f.Model, &f.Screen.Width, &f.Screen.Height, &f.HasMotionSensor,
-		&f.ShowCaptions, &f.ShowLocation, &f.HouseholdID, &f.Rev, &currentPhoto, &currentAlbum)
+		&f.ShowCaptions, &f.ShowLocation, &f.HouseholdID, &f.Rev, &currentPhoto, &currentAlbum, &f.Standing)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, ErrNotFound
 	}
@@ -627,7 +631,7 @@ func insertEvent(ctx context.Context, tx *sql.Tx, frameID string, e Event) error
 }
 
 // AddEvents stores events a frame sent. showing sets the frame's current
-// photo, and slept and woke its awake setting.
+// photo, turned the way it's standing, and slept and woke its awake setting.
 func (s *Store) AddEvents(ctx context.Context, frameID string, events []Event) error {
 	return s.tx(ctx, func(tx *sql.Tx, ch *changes) error {
 		var householdID sql.NullString
@@ -653,6 +657,13 @@ func (s *Store) AddEvents(ctx context.Context, frameID string, events []Event) e
 				if _, err := tx.ExecContext(ctx, `UPDATE frames SET current_photo_id = ? WHERE id = ? AND EXISTS (
 					SELECT 1 FROM photos WHERE id = ? AND household_id = ?)`,
 					e.PhotoID, frameID, e.PhotoID, householdID.String); err != nil {
+					return err
+				}
+			case "turned":
+				if e.Detail != "landscape" && e.Detail != "portrait" {
+					continue
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE frames SET standing = ? WHERE id = ?`, e.Detail, frameID); err != nil {
 					return err
 				}
 			case "slept", "woke":

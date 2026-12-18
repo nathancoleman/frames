@@ -98,6 +98,7 @@ type Agent struct {
 	lastAwake    *bool
 	show         *slideshow.Slideshow
 	resetUntil   time.Time
+	standing     string // last way of standing reported to the server ("landscape"/"portrait")
 	executed     map[string]bool
 	shownPhoto   string
 	curImg       *image.RGBA // logical image on screen, for crossfades
@@ -738,10 +739,27 @@ func (a *Agent) setupQR(withHotspot bool) string {
 	return "frames://setup?" + q
 }
 
+// reportStanding tells the server, through a "turned" event, which way the photos are showing
+// whenever that changes, so the app can draw the frame the way it's standing.
+func (a *Agent) reportStanding(lw, lh int) {
+	if !a.isClaimed() {
+		return
+	}
+	now := "landscape"
+	if lh > lw {
+		now = "portrait"
+	}
+	if now != a.standing {
+		a.standing = now
+		a.cfg.Events.Add(events.New("turned", now, "", time.Now()))
+	}
+}
+
 // render draws whatever the current state calls for, if it differs from what's showing.
 func (a *Agent) render() {
 	r := a.rotation()
 	lw, lh := a.logicalSize(r)
+	a.reportStanding(lw, lh)
 	setupR := geom.Rotation(0)
 	if a.cfg.Motion != nil {
 		if mr, ok := a.cfg.Motion.Down(); ok {

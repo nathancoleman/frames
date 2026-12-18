@@ -98,6 +98,8 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
     var hasMotionSensor: Bool
     var showCaptions: Bool
     var showLocation: Bool
+    /// The way the frame last said it's standing (landscape or portrait); nil until it says.
+    var standing: Orientation?
 
     init(id: String, name: String, orientation: Orientation = .landscape, intervalSeconds: Int = 60,
          nightOff: NightOff? = nil, awake: Bool = true, online: Bool = true, lastSeenAt: Date? = nil,
@@ -131,6 +133,7 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
         online = try c.decodeIfPresent(Bool.self, forKey: .online) ?? false
         lastSeenAt = try c.decodeIfPresent(Date.self, forKey: .lastSeenAt)
         albumIds = try c.decodeIfPresent([String].self, forKey: .albumIds) ?? []
+        standing = try c.decodeIfPresent(Orientation.self, forKey: .standing)
         current = try c.decodeIfPresent(CurrentPhoto.self, forKey: .current)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         screen = try c.decodeIfPresent(Screen.self, forKey: .screen)
@@ -151,7 +154,10 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
     /// The orientation the frame has right now, for drawing its thumbnail.
     var isPortrait: Bool {
         if orientation == .portrait { return true }
-        if orientation == .auto, let screen { return screen.height > screen.width }
+        if orientation == .auto {
+            if let standing { return standing == .portrait }
+            if let screen { return screen.height > screen.width }
+        }
         return false
     }
 }

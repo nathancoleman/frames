@@ -398,6 +398,7 @@ struct FrameDetailView: View {
             default: return "Touched"
             }
         case "moved": return "Picked up or moved"
+        case "turned": return event.detail == "portrait" ? "Turned to portrait" : "Turned to landscape"
         case "slept": return "Went to sleep"
         case "woke": return "Woke up"
         case "offline": return "Went offline"
@@ -411,6 +412,7 @@ struct FrameDetailView: View {
         switch event.kind {
         case "touched": "hand.tap"
         case "moved": "arrow.up.and.down.and.arrow.left.and.right"
+        case "turned": "rotate.right"
         case "slept": "moon.zzz"
         case "woke": "sun.max"
         case "offline": "wifi.slash"

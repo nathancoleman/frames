@@ -972,3 +972,28 @@ func TestClaimDefaultOrientation(t *testing.T) {
 	require.Equal(t, http.StatusOK, h.hello(flat, false).status)
 	assert.Equal(t, "landscape", claim(flat).Orientation)
 }
+
+func TestTurnedSetsStanding(t *testing.T) {
+	h := newHarness(t)
+	u := h.signIn("nathan-sub", "Nathan")
+	f := h.claimedFrame(u, "Den")
+	standing := func() string {
+		var fr store.Frame
+		h.do("GET", "/api/frames/"+f.id, u.auth, nil).decode(t, &fr)
+		return fr.Standing
+	}
+	turned := func(detail string) {
+		t.Helper()
+		r := h.do("POST", "/frame/v1/events", f.auth(), map[string]any{"events": []map[string]string{
+			{"kind": "turned", "at": h.clock.Now().Format(time.RFC3339), "detail": detail}}})
+		require.Equal(t, http.StatusNoContent, r.status, string(r.body))
+	}
+
+	assert.Equal(t, "", standing(), "unknown until the frame says")
+	turned("portrait")
+	assert.Equal(t, "portrait", standing())
+	turned("sideways") // not a way to stand: ignored
+	assert.Equal(t, "portrait", standing())
+	turned("landscape")
+	assert.Equal(t, "landscape", standing())
+}
