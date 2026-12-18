@@ -188,9 +188,27 @@ func main() {
 		fb, err := display.OpenFramebuffer(*fbPath, rot, logf)
 		must(err)
 		if *splashOnly {
+			// Draw at once to cover the freed buffer, then turn it upright if the accelerometer
+			// says the frame is standing another way.
 			w, h := fb.Size()
 			must(fb.Show(render.Splash(w, h)))
 			must(fb.SetPower(true))
+			if axes, err := motion.ParseAxisMap(*accelAxes); err == nil && !*noMotion {
+				sctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+				if sensor, err := motion.Open(sctx, axes, logf); err == nil {
+					for sctx.Err() == nil {
+						if r, ok := sensor.Down(); ok {
+							if r != 0 {
+								lw, lh := r.LogicalSize(w, h)
+								must(fb.Show(geom.Rotate(render.Splash(lw, lh), r)))
+							}
+							break
+						}
+						time.Sleep(50 * time.Millisecond)
+					}
+				}
+				cancel()
+			}
 			fb.Close()
 			return
 		}

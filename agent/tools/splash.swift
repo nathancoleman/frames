@@ -1,5 +1,5 @@
 // Draws the boot splash in the style of the app icon: the framed photo of a sun over hills on
-// paper, centred, with no text so it reads the same in landscape and portrait.
+// paper, with "Made with love by Nathan" under it in Fraunces (tools/fonts, SIL OFL).
 //
 //   swift tools/splash.swift <out-dir> [width height]   (default 1280 800, the landscape screen)
 //
@@ -9,6 +9,7 @@
 //   initlogo.rle     height×width raw BGRA, /system/media/initlogo.rle
 
 import AppKit
+import CoreText
 
 let args = CommandLine.arguments
 guard args.count >= 2 else { print("usage: splash.swift <out-dir> [width height]"); exit(2) }
@@ -26,9 +27,28 @@ func canvas(_ w: Int, _ h: Int) -> CGContext {
 // Landscape splash.
 let ctx = canvas(W, H)
 ctx.drawLinearGradient(CGGradient(colorsSpace: cs, colors: [c(0xEEF3F7), c(0xD9E3EC)] as CFArray, locations: [0,1])!, start: CGPoint(x: 0, y: CGFloat(H)), end: CGPoint(x: 0, y: 0), options: [])
-// The icon's motif lives in a 1024 square; scale it so the frame is ~45% of the short side.
+// The credit line, in Fraunces SemiBold.
+let fontURL = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("fonts/Fraunces.ttf")
+CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)
+let fontSize = CGFloat(min(W, H)) * 0.05
+let wght = 0x77676874 // 'wght'
+let base = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: "Fraunces"] as CFDictionary)
+let desc = CTFontDescriptorCreateCopyWithAttributes(base, [kCTFontVariationAttribute: [wght: 600]] as CFDictionary)
+let font = CTFontCreateWithFontDescriptor(desc, fontSize, nil)
+let credit = NSAttributedString(string: "Made with love by Nathan", attributes: [
+  .init(kCTFontAttributeName as String): font,
+  .init(kCTForegroundColorAttributeName as String): c(0x17202B),
+])
+let creditLine = CTLineCreateWithAttributedString(credit)
+let lineW = CTLineGetTypographicBounds(creditLine, nil, nil, nil)
+let textH = fontSize * 1.1, gap = CGFloat(min(W, H)) * 0.07
+
+// The icon's motif lives in a 1024 square; scale it so the frame is ~45% of the short side, and
+// lift it so the picture and the credit sit together in the middle.
 let s = CGFloat(min(W, H)) * 0.45 / 580
-ctx.translateBy(x: CGFloat(W) / 2, y: CGFloat(H) / 2); ctx.scaleBy(x: s, y: s); ctx.translateBy(x: -512, y: -512)
+let lift = (gap + textH) / 2
+ctx.saveGState()
+ctx.translateBy(x: CGFloat(W) / 2, y: CGFloat(H) / 2 + lift); ctx.scaleBy(x: s, y: s); ctx.translateBy(x: -512, y: -512)
 let outer = CGRect(x: 172, y: 222, width: 680, height: 580)
 ctx.saveGState()
 ctx.setShadow(offset: CGSize(width: 0, height: -26 * s), blur: 60 * s, color: c(0x1E3247, 0.30))
@@ -47,6 +67,11 @@ func hill(_ y0: CGFloat, _ c1: CGPoint, _ c2: CGPoint, _ y1: CGFloat, _ col: CGC
 hill(500, CGPoint(x: photo.minX + 120, y: 600), CGPoint(x: photo.midX + 40, y: 590), 430, c(0x6FA3C7))
 hill(330, CGPoint(x: photo.midX - 40, y: 400), CGPoint(x: photo.maxX - 120, y: 520), 470, c(0x2F5D7E))
 ctx.restoreGState()
+ctx.restoreGState()
+// Under the frame: its bottom edge is 290 motif units below the centre.
+let frameBottom = CGFloat(H) / 2 + lift - 290 * s
+ctx.textPosition = CGPoint(x: (CGFloat(W) - CGFloat(lineW)) / 2, y: frameBottom - gap - fontSize * 0.78)
+CTLineDraw(creditLine, ctx)
 let land = ctx.makeImage()!
 try! NSBitmapImageRep(cgImage: land).representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("splash.png"))
 

@@ -7,15 +7,22 @@ import (
 	"image/png"
 )
 
-// splashPNG is the boot splash (tools/splash.swift), so the screen goes from the boot
-// animation to the same picture while the agent starts, instead of to leftover memory.
-//
-//go:embed splash.png
-var splashPNG []byte
+// The boot splash (tools/splash.swift) in both shapes, so the screen goes from the boot animation
+// to the same picture while the agent starts, upright whichever way the frame stands.
+var (
+	//go:embed splash.png
+	splashLandscape []byte
+	//go:embed splash-portrait.png
+	splashPortrait []byte
+)
 
-// Splash is the boot splash at w×h: the landscape picture, centred and cropped to fit.
+// Splash is the boot splash at w×h, in the shape that matches.
 func Splash(w, h int) *image.RGBA {
-	img, err := png.Decode(bytes.NewReader(splashPNG))
+	src := splashLandscape
+	if h > w {
+		src = splashPortrait
+	}
+	img, err := png.Decode(bytes.NewReader(src))
 	if err != nil {
 		return NewCanvas(w, h, Screen).RGBA
 	}
