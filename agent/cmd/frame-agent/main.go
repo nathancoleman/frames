@@ -73,6 +73,7 @@ func main() {
 		wifiModArgs = flag.String("wifi-module-args", "", "arguments for --wifi-module")
 		wifiDriver  = flag.String("wifi-driver", "nl80211", "wpa_supplicant/hostapd driver")
 		wifiConf    = flag.String("wifi-conf-dir", "", "wpa_supplicant/hostapd config dir (default: <data>/wifi)")
+		wifiUID     = flag.Int("wifi-uid", 0, "chown the Wi-Fi config and run dirs to this uid:gid so a privilege-dropping wpa_supplicant/hostapd can read them (Android: 1010; 0 = leave as root)")
 		runDir      = flag.String("run-dir", "", "control sockets (default: <data>/run)")
 		country     = flag.String("country", "US", "Wi-Fi regulatory country")
 		channel     = flag.Int("channel", 6, "hotspot channel (2.4 GHz)")
@@ -216,7 +217,7 @@ func main() {
 			Iface: *iface, APIface: *apIface, Driver: *wifiDriver,
 			WpaSupplicant: *wpaBin, Hostapd: *hostapdBin, IPBin: *ipBin, Insmod: *insmodBin,
 			Module: *wifiModule, ModuleArgs: *wifiModArgs,
-			ConfDir: *wifiConf, RunDir: *runDir, Country: *country, Channel: *channel,
+			ConfDir: *wifiConf, RunDir: *runDir, WifiUID: *wifiUID, Country: *country, Channel: *channel,
 			Hostname: id.HotspotSSID(),
 			OnLease:  func(l dhcp.LeaseInfo) { netx.SetDNS(l.DNS) },
 			Logf:     logf,

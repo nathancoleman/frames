@@ -34,6 +34,7 @@ type Framebuffer struct {
 	format    Format
 	offset    int64
 	buf       []byte
+	mem       []byte // mmap of the framebuffer; nil falls back to write()
 	backlight []backlight
 	log       func(string, ...any)
 }
@@ -84,6 +85,19 @@ func OpenFramebuffer(path string, rot geom.Rotation, logf func(string, ...any)) 
 		d.offset = 0
 	}
 	d.buf = make([]byte, format.PageSize())
+	// mmap the framebuffer and draw into it directly. On sunxi (and others) a write() lands in
+	// the page cache but the display controller scans physical DRAM, so written pixels never
+	// appear (the panel shows uninitialized memory). MAP_SHARED maps the scanout memory itself,
+	// so writes are coherent with what the panel reads.
+	mapLen := int(fix.SmemLen)
+	if min := int(d.offset) + format.PageSize(); mapLen < min {
+		mapLen = min
+	}
+	if mem, err := unix.Mmap(int(f.Fd()), 0, mapLen, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED); err == nil {
+		d.mem = mem
+	} else {
+		logf("framebuffer: mmap failed (%v); falling back to write()", err)
+	}
 	matches, _ := filepath.Glob("/sys/class/backlight/*/brightness")
 	for _, m := range matches {
 		on := "255"
@@ -127,7 +141,9 @@ func (d *Framebuffer) Show(img image.Image) error {
 	if err := d.format.Pack(d.buf, img); err != nil {
 		return err
 	}
-	if _, err := d.f.WriteAt(d.buf, d.offset); err != nil {
+	if d.mem != nil {
+		copy(d.mem[d.offset:], d.buf)
+	} else if _, err := d.f.WriteAt(d.buf, d.offset); err != nil {
 		return err
 	}
 	// Some drivers (sunxi among them) only scan out after a pan; harmless elsewhere.
@@ -167,7 +183,13 @@ func (d *Framebuffer) SetPower(on bool) error {
 	return nil
 }
 
-func (d *Framebuffer) Close() error { return d.f.Close() }
+func (d *Framebuffer) Close() error {
+	if d.mem != nil {
+		_ = unix.Munmap(d.mem)
+		d.mem = nil
+	}
+	return d.f.Close()
+}
 
 // PanelSize is the framebuffer's own resolution, before rotation.
 func (d *Framebuffer) PanelSize() (int, int) { return d.format.XRes, d.format.YRes }

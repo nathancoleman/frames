@@ -38,6 +38,9 @@ type LinuxConfig struct {
 	ModuleArgs    string
 	ConfDir       string // our wpa_supplicant.conf and hostapd.conf (0600)
 	RunDir        string // control sockets
+	WifiUID       int    // if >0, chown the config + run dirs to this uid:gid. Android's system
+	// wpa_supplicant/hostapd drop to the "wifi" user (1010) right after start and then can't read
+	// root-owned 0600 configs ("Permission denied", exit 255). Mainline runs as root: leave 0.
 	Country       string
 	Channel       int
 	Hostname      string
@@ -92,6 +95,14 @@ func (l *Linux) wpaConf() string     { return filepath.Join(l.cfg.ConfDir, "wpa_
 func (l *Linux) wpaCtrlDir() string  { return filepath.Join(l.cfg.RunDir, "wpa_supplicant") }
 func (l *Linux) hostapdConf() string { return filepath.Join(l.cfg.ConfDir, "hostapd.conf") }
 
+// chownWifi hands a path to the "wifi" user so the privilege-dropping wpa_supplicant/hostapd
+// can read it. No-op when WifiUID is 0 (mainline, everything runs as root).
+func (l *Linux) chownWifi(path string) {
+	if l.cfg.WifiUID > 0 {
+		_ = os.Chown(path, l.cfg.WifiUID, l.cfg.WifiUID)
+	}
+}
+
 func (l *Linux) ip(args ...string) error {
 	out, err := exec.Command(l.cfg.IPBin, args...).CombinedOutput()
 	if err != nil {
@@ -105,6 +116,14 @@ func (l *Linux) Start() error {
 	for _, d := range []string{l.cfg.ConfDir, l.cfg.RunDir, l.wpaCtrlDir()} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
+		}
+		l.chownWifi(d)
+	}
+	// Hand any config left from an earlier run (or an upgrade) to the wifi user too; writeWpaConf
+	// skips a file that already exists, so it wouldn't be re-chowned otherwise.
+	for _, f := range []string{l.wpaConf(), l.hostapdConf()} {
+		if _, err := os.Stat(f); err == nil {
+			l.chownWifi(f)
 		}
 	}
 	if l.cfg.Module != "" {
@@ -142,7 +161,11 @@ func (l *Linux) writeWpaConf(networks string) error {
 		fmt.Fprintf(&b, "country=%s\n", l.cfg.Country)
 	}
 	b.WriteString(networks)
-	return os.WriteFile(l.wpaConf(), []byte(b.String()), 0o600)
+	if err := os.WriteFile(l.wpaConf(), []byte(b.String()), 0o600); err != nil {
+		return err
+	}
+	l.chownWifi(l.wpaConf())
+	return nil
 }
 
 func (l *Linux) startClientLocked() error {
@@ -498,6 +521,7 @@ wpa_passphrase=%s
 	if err := os.WriteFile(l.hostapdConf(), []byte(conf), 0o600); err != nil {
 		return err
 	}
+	l.chownWifi(l.hostapdConf())
 	_ = l.ip("addr", "flush", "dev", l.cfg.APIface)
 	_ = l.ip("link", "set", l.cfg.APIface, "up")
 	p, err := startProc(l.cfg.Logf, "hostapd", l.cfg.Hostapd, l.hostapdConf())
