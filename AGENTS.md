@@ -49,6 +49,13 @@ hardware.
   port 5555. Only one adb host can talk to it at a time; the other must `adb kill-server`.
 - **USB:** the port is USB-C for both power and data, with no CC resistors. Use an A-to-C cable
   into a port that supplies 2 A. It didn't enumerate on a Mac through a bus-powered hub.
+- **Boot splash:** the vendor "LOVE IS SHARING" splash appears in three places:
+  `/bootloader/bootlogo.bmp` (U-Boot; the FAT bootloader partition, which Android mounts
+  read-write), `/system/media/initlogo.rle` (raw BGRA) and `/system/media/bootanimation.zip`. The
+  portrait files are the landscape picture turned 90° clockwise. `agent/deploy/splash.sh`
+  installs the Frames splash drawn by `agent/tools/splash.swift` and keeps the originals in
+  `/data/frames/backup/splash`; `--restore` puts them back. Leave the other files on that
+  partition alone (`magic.bin`, `device_uid.txt`, `vuid*`).
 - **Vendor software:** the stock app `com.efercro.os.aimor` takes remote root commands from
   `imsconnect.efercro.com:7806`. Keep a stock unit off your Wi-Fi until `install.sh` has disabled
   the vendor packages.
