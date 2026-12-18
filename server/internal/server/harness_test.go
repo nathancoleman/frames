@@ -108,6 +108,7 @@ func newHarness(t *testing.T, opts ...option) *harness {
 		Pusher:      pusher,
 		Now:         c.Now,
 		PollTimeout: 5 * time.Second,
+		ReleasesDir: filepath.Join(dir, "releases"),
 	}
 	for _, o := range opts {
 		o(&cfg)

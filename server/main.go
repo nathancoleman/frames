@@ -78,6 +78,7 @@ func run() error {
 		AllowedSubs: subs,
 		Verifier:    apple.NewVerifier(env("FRAMES_APPLE_AUDIENCE", "com.nathancoleman.frames")),
 		Pusher:      pusher,
+		ReleasesDir: filepath.Join(data, "releases"),
 	})
 
 	httpServer := &http.Server{

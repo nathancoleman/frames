@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nathancoleman/frames/agent/internal/api"
@@ -106,6 +107,7 @@ type Agent struct {
 	toast         string
 	toastUntil    time.Time
 	fitOverride   map[string]string
+	quiet         atomic.Bool // asleep or the small hours: a good time to restart for an update
 	executed      map[string]bool
 	shownPhoto    string
 	curImg        *image.RGBA // logical image on screen, for crossfades
@@ -566,6 +568,7 @@ func (a *Agent) onTick(now time.Time) {
 		a.show.Tick(now)
 		a.awakeChanged(was)
 	}
+	a.quiet.Store(!a.isClaimed() || !a.show.Awake() || now.Hour() == 3)
 }
 
 // rotation is how the content is turned on the display.
@@ -666,6 +669,10 @@ func (a *Agent) onGesture(g touch.Event) {
 	a.controlsUntil = now.Add(a.controlsOpenFor())
 	a.onControl(ctl.Action, now)
 }
+
+// Quiet reports whether nobody is likely to be watching (asleep, or between 3 and 4 AM), so an
+// update can restart the agent. It's safe to call from any goroutine.
+func (a *Agent) Quiet() bool { return a.quiet.Load() }
 
 // ControlsOpenFor is how long the touch controls stay up after the last touch; twice that in
 // Easy to see, for people who take longer to find a button.

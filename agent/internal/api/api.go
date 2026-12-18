@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/nathancoleman/frames/agent/internal/update"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,7 +74,7 @@ type State struct {
 	EasyToSee       bool      `json:"easyToSee"` // bigger captions, fewer and bigger controls
 	Playlist        []Item    `json:"playlist"`
 	Commands        []Command `json:"commands"`
-	GuestURL        string    `json:"guestUrl"` // the QR code on the controls for adding a photo
+	GuestURL        string    `json:"guestUrl"`  // the QR code on the controls for adding a photo
 	GuestCode       string    `json:"guestCode"` // the same, to type at SiteURL
 	SiteURL         string    `json:"siteUrl"`
 }
@@ -275,6 +277,33 @@ func (c *Client) send(ctx context.Context, method, path string, body any) error 
 	}
 	resp.Body.Close()
 	return nil
+}
+
+// CheckUpdate asks for a build newer than build; nil when there isn't one.
+func (c *Client) CheckUpdate(ctx context.Context, build int) (*update.Release, error) {
+	resp, err := c.do(ctx, "GET", "/frame/v1/update?build="+strconv.Itoa(build), nil, true, 30*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent {
+		return nil, nil
+	}
+	var r update.Release
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// FetchUpdate downloads the latest build's binary (at most 64 MB).
+func (c *Client) FetchUpdate(ctx context.Context) ([]byte, error) {
+	resp, err := c.do(ctx, "GET", "/frame/v1/update/agent", nil, true, 10*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 }
 
 func (c *Client) Done(ctx context.Context, commandID string) error {

@@ -10,6 +10,12 @@ the hardware lessons that the code alone won't tell you.
 - Frames can stand on tables or hang on walls. Never write "on the wall" or "hung" in UI or docs.
 - Tests: see the README's Tests section (`server`, `agent`, and the iOS `Frames` scheme; run
   `xcodegen` after adding iOS files).
+- Frames update themselves: commit, then `agent/deploy/release.sh` builds, signs with
+  `~/.config/frames/update-key` and puts the build on the server. Frames check about every 6 hours
+  and install when asleep or between 3 and 4 AM; `boot.sh` goes back to `frame-agent.prev` if a
+  new build keeps failing. The key's public half is `agent/internal/update/key.go`: never replace
+  it casually, because frames only trust builds signed with its private half. A frame running a
+  build from before the updater must be installed by hand once.
 - Deploy the server with `server/bin/deploy`. Install the agent on a frame with
   `agent/deploy/install.sh --board <board> [--lan-adb]`, and run it with `--dry-run` first.
 

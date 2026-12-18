@@ -50,6 +50,8 @@ type Config struct {
 	Now func() time.Time
 	// PollTimeout defaults to 45 seconds.
 	PollTimeout time.Duration
+	// ReleasesDir holds the frame agent builds frames update to (latest.json and the binaries).
+	ReleasesDir string
 }
 
 type Server struct {
@@ -140,6 +142,8 @@ func New(st *store.Store, ph *photos.Store, cfg Config) *Server {
 	mux.HandleFunc("GET /frame/v1/photos/{id}", s.frame(s.framePhoto))
 	mux.HandleFunc("POST /frame/v1/events", s.frame(s.frameEvents))
 	mux.HandleFunc("PATCH /frame/v1/settings", s.frame(s.frameSettings))
+	mux.HandleFunc("GET /frame/v1/update", s.frame(s.frameUpdate))
+	mux.HandleFunc("GET /frame/v1/update/agent", s.frame(s.frameUpdateBinary))
 	mux.HandleFunc("POST /frame/v1/photos/{id}/hide", s.frame(s.frameHide))
 	mux.HandleFunc("PATCH /frame/v1/photos/{id}", s.frame(s.framePhotoFit))
 

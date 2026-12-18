@@ -64,6 +64,7 @@ done
 sleep 1
 
 n=0
+fails=0
 while true; do
     # netd may have rewritten the tables before it stopped; put ours back each time.
     sh $DIR/firewall.sh >> $LOG 2>&1
@@ -71,9 +72,20 @@ while true; do
         mv $DIR/agent.log $DIR/agent.log.1
     fi
     log "starting frame-agent (run $n)"
+    started=$(date +%s)
     # shellcheck disable=SC2086
     $DIR/frame-agent $AGENT_FLAGS >> $DIR/agent.log 2>&1
-    log "frame-agent exited with $?"
+    code=$?
+    ran=$(( $(date +%s) - started ))
+    log "frame-agent exited with $code after ${ran}s"
+    # A self-update exits 0 and keeps the old build as frame-agent.prev. If the new one fails
+    # three times within a minute of starting, go back to the old one.
+    if [ $code -ne 0 ] && [ $ran -lt 60 ]; then fails=$((fails + 1)); else fails=0; fi
+    if [ $fails -ge 3 ] && [ -f $DIR/frame-agent.prev ]; then
+        log "frame-agent keeps failing; going back to the previous build"
+        mv $DIR/frame-agent $DIR/frame-agent.bad && mv $DIR/frame-agent.prev $DIR/frame-agent
+        fails=0
+    fi
     n=$((n + 1))
     # Back off if it keeps crashing.
     if [ $n -gt 5 ]; then sleep 60; else sleep 5; fi

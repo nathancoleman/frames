@@ -99,6 +99,8 @@ means the frame should say `hello` again. `Authorization: Frame <frameId>.<secre
 | PATCH | `/frame/v1/settings` | `{intervalSeconds}` (10–86400), changed on the frame's own screen | `204` |
 | PATCH | `/frame/v1/photos/{photoId}` | `{fit}` (`cover`/`whole`/`auto`), from the frame's controls | `204` |
 | POST | `/frame/v1/photos/{photoId}/hide` | | `204`; the frame stops showing that photo (bumps `rev`) |
+| GET | `/frame/v1/update?build=N` | | `204` when there's no build newer than N, else `{build, version, sha256, size, signature}`. `signature` is base64 ed25519 over `frames-agent\0<build>\0<sha256>`, made with the release key on Nathan's Mac; frames check it against the key built into them and only take a newer build |
+| GET | `/frame/v1/update/agent` | | The latest build's binary |
 | POST | `/frame/v1/events` | `{events: [{kind, at, detail?, photoId?}]}` | `204` |
 
 Event `kind`: `touched` (detail: `previous`/`next`/`tap`/`wake` or a control: `pause`, `play`, `hide`, `sleep`, `fit:…`, `every:…`), `moved`, `paused`/`resumed` (set the frame's `paused`), `turned` (detail: `landscape`/`portrait`, sent when the way the photos show changes; sets the frame's `standing`), `showing` (photoId),

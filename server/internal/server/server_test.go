@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"image/jpeg"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -1176,4 +1178,31 @@ func TestEasyToSee(t *testing.T) {
 	var fr store.Frame
 	h.do("GET", "/api/frames/"+f.id, u.auth, nil).decode(t, &fr)
 	assert.True(t, fr.EasyToSee)
+}
+
+func TestFrameUpdates(t *testing.T) {
+	h := newHarness(t)
+	u := h.signIn("nathan-sub", "Nathan")
+	f := h.claimedFrame(u, "Den")
+	// No releases yet: nothing to do.
+	assert.Equal(t, http.StatusNoContent, h.do("GET", "/frame/v1/update?build=10", f.auth(), nil).status)
+
+	dir := h.srv.cfg.ReleasesDir
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "frame-agent-12"), []byte("new agent"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "latest.json"), []byte(`{"build":12,"version":"abc1234",
+		"sha256":"x","size":9,"signature":"sig","file":"frame-agent-12"}`), 0o600))
+
+	r := h.do("GET", "/frame/v1/update?build=10", f.auth(), nil)
+	require.Equal(t, http.StatusOK, r.status)
+	var rel Release
+	r.decode(t, &rel)
+	assert.Equal(t, 12, rel.Build)
+	assert.Empty(t, rel.File, "the file name stays on the server")
+	assert.Equal(t, http.StatusNoContent, h.do("GET", "/frame/v1/update?build=12", f.auth(), nil).status)
+
+	bin := h.do("GET", "/frame/v1/update/agent", f.auth(), nil)
+	require.Equal(t, http.StatusOK, bin.status)
+	assert.Equal(t, "new agent", string(bin.body))
+	assert.Equal(t, http.StatusUnauthorized, h.do("GET", "/frame/v1/update/agent", "", nil).status, "frames only")
 }

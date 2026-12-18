@@ -92,7 +92,7 @@ func main() {
 	)
 	flag.Parse()
 	if *showVersion {
-		fmt.Println(version)
+		fmt.Println(version, "build", build)
 		return
 	}
 	if *dev && *tv {
@@ -312,6 +312,9 @@ func main() {
 		Crossfade: *crossfade, SetupAddr: *setupAddr, HotspotSSID: id.HotspotSSID(), HotspotPass: hotspotPass,
 		SyncTime: syncTime, TV: *tv, Logf: logf,
 	})
+	if isLinux && !*dev && !*tv {
+		go selfUpdate(ctx, client, a.Quiet, stop, logf)
+	}
 	if err := a.Run(ctx); err != nil && ctx.Err() == nil {
 		log.Fatal(err)
 	}

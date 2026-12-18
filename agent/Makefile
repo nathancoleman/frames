@@ -1,6 +1,7 @@
 # frame-agent builds. `make` builds both binaries; `make test` runs the checks.
 VERSION ?= $(shell git -C .. describe --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -s -w -X main.version=$(VERSION)
+BUILD ?= $(shell git -C .. rev-list --count HEAD 2>/dev/null || echo 0)
+LDFLAGS := -s -w -X main.version=$(VERSION) -X main.build=$(BUILD)
 
 .PHONY: all arm dev test vet clean
 
