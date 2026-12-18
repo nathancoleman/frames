@@ -317,6 +317,13 @@ struct FrameDetailView: View {
                 }
                 .tint(Theme.accent)
                 .sensoryFeedback(.selection, trigger: frame.nightOff != nil)
+                if let night = frame.nightOff {
+                    VStack(spacing: 8) {
+                        nightTime("Turns off at", night.start, frame) { NightOff(start: $0, end: night.end) }
+                        nightTime("Turns back on at", night.end, frame) { NightOff(start: night.start, end: $0) }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
                 Divider().overlay(Theme.hairline)
                 Toggle(isOn: Binding(get: { frame.showCaptions }, set: { on in
                     Task { await model.update(frame.id, FramePatch(showCaptions: on)) { $0.showCaptions = on } }
@@ -373,6 +380,17 @@ struct FrameDetailView: View {
             }
             .card()
         }
+    }
+
+    /// One end of the night-off window, as a time picker that saves when it changes.
+    private func nightTime(_ label: String, _ hhmm: String, _ frame: Frame, _ make: @escaping (String) -> NightOff) -> some View {
+        DatePicker(label, selection: Binding(get: { NightOff.date(hhmm) }, set: { date in
+            let value = make(NightOff.hhmm(date))
+            guard value != frame.nightOff else { return }
+            Task { await model.update(frame.id, FramePatch(nightOff: .some(value))) { $0.nightOff = value } }
+        }), displayedComponents: .hourAndMinute)
+        .foregroundStyle(Theme.ink)
+        .tint(Theme.accent)
     }
 
     private var activity: some View {

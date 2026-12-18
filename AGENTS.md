@@ -56,6 +56,10 @@ hardware.
   installs the Frames splash drawn by `agent/tools/splash.swift` and keeps the originals in
   `/data/frames/backup/splash`; `--restore` puts them back. Leave the other files on that
   partition alone (`magic.bin`, `device_uid.txt`, `vuid*`).
+- **Light sensor:** `lightsensor` on `/dev/input/event3` (ABS_MISC, 0–63) reports every 0.5 s,
+  alternating each reading with a dummy 0 to force an event. Never `insmod`/`rmmod`
+  `ltr_501als.ko`: it's for another sensor (`ls_fetch_sysconfig_para err`), and unloading it
+  crashed the kernel.
 - **Vendor software:** the stock app `com.efercro.os.aimor` takes remote root commands from
   `imsconnect.efercro.com:7806`. Keep a stock unit off your Wi-Fi until `install.sh` has disabled
   the vendor packages.

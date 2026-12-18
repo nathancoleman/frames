@@ -70,6 +70,19 @@ struct NightOff: Codable, Hashable, Sendable {
     var end: String
 
     static let standard = NightOff(start: "22:00", end: "07:00")
+
+    /// "HH:mm" as today's date at that time, for a time picker.
+    static func date(_ hhmm: String) -> Date {
+        let parts = hhmm.split(separator: ":").compactMap { Int($0) }
+        let h = parts.first ?? 0, m = parts.count > 1 ? parts[1] : 0
+        return Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: Date()) ?? Date()
+    }
+
+    /// A picked time as "HH:mm".
+    static func hhmm(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+    }
 }
 
 struct Screen: Codable, Hashable, Sendable {
