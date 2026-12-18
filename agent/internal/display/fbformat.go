@@ -43,6 +43,7 @@ func ParseVarInfo(b []byte) (VarInfo, error) {
 // FixInfo is the part of struct fb_fix_screeninfo the agent uses.
 type FixInfo struct {
 	ID         string
+	SmemStart  uint64 // physical address of the framebuffer memory
 	SmemLen    uint32
 	LineLength uint32
 }
@@ -70,10 +71,16 @@ func ParseFixInfo(b []byte, ptrSize int) (FixInfo, error) {
 	}
 	// id[16], smem_start (ulong), smem_len, type, type_aux, visual, xpanstep, ypanstep,
 	// ywrapstep (u16 each, then 2 bytes padding), line_length.
+	var start uint64
+	if ptrSize == 8 {
+		start = binary.LittleEndian.Uint64(b[16:])
+	} else {
+		start = uint64(binary.LittleEndian.Uint32(b[16:]))
+	}
 	off := 16 + ptrSize
 	smem := binary.LittleEndian.Uint32(b[off:])
 	line := binary.LittleEndian.Uint32(b[off+4+4*3+2*3+2:])
-	return FixInfo{ID: string(id), SmemLen: smem, LineLength: line}, nil
+	return FixInfo{ID: string(id), SmemStart: start, SmemLen: smem, LineLength: line}, nil
 }
 
 // Format describes the visible page of a framebuffer.

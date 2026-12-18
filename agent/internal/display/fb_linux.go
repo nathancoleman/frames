@@ -98,6 +98,10 @@ func OpenFramebuffer(path string, rot geom.Rotation, logf func(string, ...any)) 
 	} else {
 		logf("framebuffer: mmap failed (%v); falling back to write()", err)
 	}
+	// On Allwinner boards the display layer may still be on SurfaceFlinger's freed buffer.
+	if fix.SmemStart != 0 {
+		claimSunxiLayer(fix.SmemStart+uint64(d.offset), int(v.XRes), int(v.YRes), logf)
+	}
 	matches, _ := filepath.Glob("/sys/class/backlight/*/brightness")
 	for _, m := range matches {
 		on := "255"
