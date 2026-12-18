@@ -44,11 +44,13 @@ sleep 2
 
 # Android's Wi-Fi daemons survive a bare `stop` and keep wlan0, so the agent's own
 # wpa_supplicant exits 255. Stop them and free the interface. pidof is unreliable on some
-# frames (it can list every pid), so match on ps output instead.
+# frames (it can list every pid) and some have no awk, so read ps output in the shell.
 stop wpa_supplicant 2>/dev/null
 stop p2p_supplicant 2>/dev/null
-for p in $(ps 2>/dev/null | awk '/wpa_supplicant|p2p_supplicant|wificond|dhcpcd/ && !/awk/ {print $2}'); do
-    kill -9 "$p" 2>/dev/null
+ps 2>/dev/null | while read -r _ pid rest; do
+    case "$rest" in
+        *wpa_supplicant*|*p2p_supplicant*|*wificond*|*dhcpcd*) kill -9 "$pid" 2>/dev/null ;;
+    esac
 done
 sleep 1
 
