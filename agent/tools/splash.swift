@@ -1,5 +1,6 @@
 // Draws the boot splash in the style of the app icon: the framed photo of a sun over hills on
-// paper, with "Made with love by Nathan" under it in Fraunces (tools/fonts, SIL OFL).
+// paper, with "Made with love by Nathan" under it in Nunito (tools/fonts, SIL OFL), Light with
+// the name in Heavy, like the Ion app's header.
 //
 //   swift tools/splash.swift <out-dir> [width height]   (default 1280 800, the landscape screen)
 //
@@ -27,18 +28,22 @@ func canvas(_ w: Int, _ h: Int) -> CGContext {
 // Landscape splash.
 let ctx = canvas(W, H)
 ctx.drawLinearGradient(CGGradient(colorsSpace: cs, colors: [c(0xEEF3F7), c(0xD9E3EC)] as CFArray, locations: [0,1])!, start: CGPoint(x: 0, y: CGFloat(H)), end: CGPoint(x: 0, y: 0), options: [])
-// The credit line, in Fraunces SemiBold.
-let fontURL = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("fonts/Fraunces.ttf")
+// The credit line, in Nunito: Light, with the name in Heavy.
+let fontURL = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("fonts/Nunito.ttf")
 CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)
-let fontSize = CGFloat(min(W, H)) * 0.05
+let fontSize = CGFloat(min(W, H)) * 0.055
 let wght = 0x77676874 // 'wght'
-let base = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: "Fraunces"] as CFDictionary)
-let desc = CTFontDescriptorCreateCopyWithAttributes(base, [kCTFontVariationAttribute: [wght: 600]] as CFDictionary)
-let font = CTFontCreateWithFontDescriptor(desc, fontSize, nil)
-let credit = NSAttributedString(string: "Made with love by Nathan", attributes: [
-  .init(kCTFontAttributeName as String): font,
-  .init(kCTForegroundColorAttributeName as String): c(0x17202B),
-])
+func nunito(_ weight: Int) -> CTFont {
+  let base = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: "Nunito"] as CFDictionary)
+  return CTFontCreateWithFontDescriptor(CTFontDescriptorCreateCopyWithAttributes(base, [kCTFontVariationAttribute: [wght: weight]] as CFDictionary), fontSize, nil)
+}
+let credit = NSMutableAttributedString()
+for (text, weight) in [("Made with love by ", 300), ("Nathan", 900)] {
+  credit.append(NSAttributedString(string: text, attributes: [
+    .init(kCTFontAttributeName as String): nunito(weight),
+    .init(kCTForegroundColorAttributeName as String): c(0x17202B),
+  ]))
+}
 let creditLine = CTLineCreateWithAttributedString(credit)
 let lineW = CTLineGetTypographicBounds(creditLine, nil, nil, nil)
 let textH = fontSize * 1.1, gap = CGFloat(min(W, H)) * 0.07

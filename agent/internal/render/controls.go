@@ -25,7 +25,12 @@ type ControlsState struct {
 	Toast           string // a short confirmation over the controls
 	// Large is Easy to see: bigger buttons and no timing or fit choices (those stay in the app).
 	Large bool
+	// Brightness is the screen's brightness in percent, shown on its button.
+	Brightness int
 }
+
+// BrightnessSteps are what the brightness button steps down through, starting again at the top.
+var BrightnessSteps = []int{100, 70, 40, 20}
 
 // Control is one touchable part of the controls. Action is sleep, hide, previous, pause, play,
 // next, fit:cover, fit:whole or every:<seconds>.
@@ -69,6 +74,11 @@ func layoutControls(w, h int, s ControlsState) controlsLayout {
 	// Top corners.
 	sw := pill("Sleep")
 	add("sleep", "Sleep", image.Rect(m, m, m+sw, m+pillH))
+	if !s.Large {
+		label := strconv.Itoa(max(10, s.Brightness)) + "%" // the sun is drawn, not a glyph
+		bw := pill("100%") + c.px(22)
+		add("brightness", label, image.Rect(m+sw+c.px(8), m, m+sw+c.px(8)+bw, m+pillH))
+	}
 	hw := pill("Hide this photo")
 	add("hide", "Hide this photo", image.Rect(w-m-hw, m, w-m, m+pillH))
 
@@ -183,6 +193,14 @@ func Controls(base *image.RGBA, s ControlsState) *image.RGBA {
 		case len(ctl.Action) > 6 && ctl.Action[:6] == "every:":
 			on := ctl.Action == "every:"+strconv.Itoa(s.IntervalSeconds)
 			c.label(r, l.labels[ctl.Action], on, 13)
+		case ctl.Action == "brightness":
+			c.roundRect(r, r.Dy()/2, White)
+			sun := c.px(16)
+			cx, cy := r.Min.X+c.px(14)+sun/2, r.Min.Y+r.Dy()/2
+			c.sun(cx, cy, sun/2)
+			t := c.layout(Text{l.labels[ctl.Action], medium, 14, ink}, r.Dx(), 0)
+			tx := cx + sun/2 + c.px(6)
+			c.drawBlock(t, tx, r.Min.Y+(r.Dy()-t.lineH)/2+c.px(1), r.Max.X-tx-c.px(12), true)
 		default:
 			c.label(r, l.labels[ctl.Action], true, 14)
 		}
@@ -259,6 +277,28 @@ func (c *Canvas) icon(action string, r image.Rectangle) {
 	case "previous":
 		c.triangle(cx+u*1.1, cy-u*1.1, cx+u*1.1, cy+u*1.1, cx-u*0.5, cy)
 		c.fillRect(image.Rect(int(cx-u*1.1), int(cy-u*1.1), int(cx-u*0.55), int(cy+u*1.1)), ink)
+	}
+}
+
+// sun draws a small sun in ink: a disc and eight rays, within radius rad of (cx, cy).
+func (c *Canvas) sun(cx, cy, rad int) {
+	core := rad * 45 / 100
+	for y := -rad; y <= rad; y++ {
+		for x := -rad; x <= rad; x++ {
+			d := math.Hypot(float64(x), float64(y))
+			if d <= float64(core) {
+				c.SetRGBA(cx+x, cy+y, ink)
+				continue
+			}
+			if d < float64(rad)*0.62 || d > float64(rad) {
+				continue
+			}
+			a := math.Atan2(float64(y), float64(x))
+			k := math.Round(a / (math.Pi / 4))
+			if math.Abs(a-k*math.Pi/4)*d <= float64(rad)*0.09 {
+				c.SetRGBA(cx+x, cy+y, ink)
+			}
+		}
 	}
 }
 

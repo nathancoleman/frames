@@ -63,6 +63,8 @@ type Frame struct {
 	Paused bool `json:"paused"`
 	// EasyToSee draws bigger captions and fewer, bigger controls with more contrast.
 	EasyToSee bool `json:"easyToSee"`
+	// Brightness is the screen's brightness, 10 to 100 percent.
+	Brightness int `json:"brightness"`
 
 	HouseholdID string `json:"-"`
 	Rev         int64  `json:"-"`
@@ -108,6 +110,7 @@ type FrameState struct {
 	ShowCaptions    bool           `json:"showCaptions"`
 	ShowLocation    bool           `json:"showLocation"`
 	EasyToSee       bool           `json:"easyToSee"`
+	Brightness      int            `json:"brightness"`
 	Playlist        []PlaylistItem `json:"playlist"`
 	Commands        []Command      `json:"commands"`
 	// GuestURL is the page the frame's QR code opens to add a photo; empty when guests can't.
@@ -137,12 +140,13 @@ type FramePatch struct {
 	ShowLocation    *bool
 	GuestUploads    *bool
 	EasyToSee       *bool
+	Brightness      *int
 }
 
 const frameSelect = `SELECT f.id, f.name, f.orientation, f.interval_seconds, f.night_start, f.night_end,
 	f.awake, f.online, f.last_seen_at, f.model, f.screen_width, f.screen_height, f.has_motion,
 	f.show_captions, f.show_location, COALESCE(f.household_id, ''), f.rev, f.current_photo_id, COALESCE(p.album_id, ''),
-	f.standing, f.guest_uploads, (SELECT COUNT(*) FROM frame_hidden h WHERE h.frame_id = f.id), f.paused, f.easy_to_see
+	f.standing, f.guest_uploads, (SELECT COUNT(*) FROM frame_hidden h WHERE h.frame_id = f.id), f.paused, f.easy_to_see, f.brightness
 	FROM frames f LEFT JOIN photos p ON p.id = f.current_photo_id AND p.household_id = f.household_id `
 
 func scanFrame(row interface{ Scan(...any) error }) (Frame, error) {
@@ -151,7 +155,7 @@ func scanFrame(row interface{ Scan(...any) error }) (Frame, error) {
 	var lastSeen sql.NullInt64
 	err := row.Scan(&f.ID, &f.Name, &f.Orientation, &f.IntervalSeconds, &nightStart, &nightEnd,
 		&f.Awake, &f.Online, &lastSeen, &f.Model, &f.Screen.Width, &f.Screen.Height, &f.HasMotionSensor,
-		&f.ShowCaptions, &f.ShowLocation, &f.HouseholdID, &f.Rev, &currentPhoto, &currentAlbum, &f.Standing, &f.GuestUploads, &f.HiddenCount, &f.Paused, &f.EasyToSee)
+		&f.ShowCaptions, &f.ShowLocation, &f.HouseholdID, &f.Rev, &currentPhoto, &currentAlbum, &f.Standing, &f.GuestUploads, &f.HiddenCount, &f.Paused, &f.EasyToSee, &f.Brightness)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, ErrNotFound
 	}
@@ -328,9 +332,9 @@ func (s *Store) FrameState(ctx context.Context, id string) (FrameState, error) {
 	var nightStart, nightEnd string
 	var householdID sql.NullString
 	err := s.db.QueryRowContext(ctx, `SELECT rev, household_id, name, orientation, interval_seconds,
-		night_start, night_end, awake, show_captions, show_location, easy_to_see FROM frames WHERE id = ?`, id).Scan(&st.Rev,
+		night_start, night_end, awake, show_captions, show_location, easy_to_see, brightness FROM frames WHERE id = ?`, id).Scan(&st.Rev,
 		&householdID, &st.Name, &st.Orientation, &st.IntervalSeconds, &nightStart, &nightEnd, &st.Awake,
-		&st.ShowCaptions, &st.ShowLocation, &st.EasyToSee)
+		&st.ShowCaptions, &st.ShowLocation, &st.EasyToSee, &st.Brightness)
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, ErrNotFound
 	}
@@ -515,14 +519,17 @@ func (s *Store) UpdateFrame(ctx context.Context, householdID, id string, p Frame
 		if p.EasyToSee != nil {
 			f.EasyToSee = *p.EasyToSee
 		}
+		if p.Brightness != nil {
+			f.Brightness = *p.Brightness
+		}
 		var start, end string
 		if f.NightOff != nil {
 			start, end = f.NightOff.Start, f.NightOff.End
 		}
 
 		if _, err := tx.ExecContext(ctx, `UPDATE frames SET name = ?, orientation = ?, interval_seconds = ?,
-			night_start = ?, night_end = ?, show_captions = ?, show_location = ?, guest_uploads = ?, easy_to_see = ? WHERE id = ?`, f.Name,
-			f.Orientation, f.IntervalSeconds, start, end, f.ShowCaptions, f.ShowLocation, f.GuestUploads, f.EasyToSee, id); err != nil {
+			night_start = ?, night_end = ?, show_captions = ?, show_location = ?, guest_uploads = ?, easy_to_see = ?, brightness = ? WHERE id = ?`, f.Name,
+			f.Orientation, f.IntervalSeconds, start, end, f.ShowCaptions, f.ShowLocation, f.GuestUploads, f.EasyToSee, f.Brightness, id); err != nil {
 			return err
 		}
 

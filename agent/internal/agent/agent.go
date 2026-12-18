@@ -428,6 +428,26 @@ func (a *Agent) onState(m stateMsg) {
 		return
 	}
 	a.applyState(m.state, true)
+	a.applyBrightness()
+}
+
+// brightnessSetter is a display whose backlight can be dimmed.
+type brightnessSetter interface{ SetBrightness(pct int) error }
+
+// brightness is the frame's brightness setting, 10-100.
+func (a *Agent) brightness() int {
+	if a.state == nil || a.state.Brightness == 0 {
+		return 100
+	}
+	return a.state.Brightness
+}
+
+func (a *Agent) applyBrightness() {
+	if d, ok := a.cfg.Display.(brightnessSetter); ok {
+		if err := d.SetBrightness(a.brightness()); err != nil {
+			a.logf("brightness: %v", err)
+		}
+	}
 }
 
 func (a *Agent) setClaimed(c bool) {
@@ -728,6 +748,20 @@ func (a *Agent) onControl(action string, now time.Time) {
 		a.fitOverride[id] = fit
 		a.background("photo fit", func(ctx context.Context) error { return a.cfg.API.SetPhotoFit(ctx, id, fit) })
 		touched(action)
+	case action == "brightness": // step down through 100, 70, 40, 20 and back to the top
+		next := 100
+		for _, l := range render.BrightnessSteps {
+			if l < a.brightness() {
+				next = l
+				break
+			}
+		}
+		if a.state != nil {
+			a.state.Brightness = next
+		}
+		a.applyBrightness()
+		a.background("brightness", func(ctx context.Context) error { return a.cfg.API.SetBrightness(ctx, next) })
+		touched(action)
 	case strings.HasPrefix(action, "every:"):
 		secs, err := strconv.Atoi(strings.TrimPrefix(action, "every:"))
 		if err != nil {
@@ -765,7 +799,7 @@ func (a *Agent) background(what string, call func(context.Context) error) {
 
 // controlsState is what the touch controls show right now.
 func (a *Agent) controlsState(w, h int, now time.Time) render.ControlsState {
-	cs := render.ControlsState{Paused: a.show.Paused(), IntervalSeconds: int(a.show.Interval / time.Second), Fit: "cover", Large: a.easyToSee()}
+	cs := render.ControlsState{Paused: a.show.Paused(), IntervalSeconds: int(a.show.Interval / time.Second), Fit: "cover", Large: a.easyToSee(), Brightness: a.brightness()}
 	if id := a.show.Current(); id != "" {
 		if _, fit := a.photoKey(id, w, h); fit == "contain" {
 			cs.Fit = "whole"
@@ -946,7 +980,7 @@ func (a *Agent) render() {
 		if !a.controlsUntil.IsZero() && draw != nil && (strings.HasPrefix(sig, "photo:") || sig == "empty") {
 			cs := a.controlsState(lw, lh, time.Now())
 			base := draw
-			sig += fmt.Sprintf("|controls:%v:%d:%s:%s:%s:%s:%v", cs.Paused, cs.IntervalSeconds, cs.Fit, cs.GuestURL, cs.GuestCode, cs.Toast, cs.Large)
+			sig += fmt.Sprintf("|controls:%v:%d:%s:%s:%s:%s:%v:%d", cs.Paused, cs.IntervalSeconds, cs.Fit, cs.GuestURL, cs.GuestCode, cs.Toast, cs.Large, cs.Brightness)
 			draw = func() *image.RGBA { return render.Controls(base(), cs) }
 		}
 	case a.prov.Mode == provision.Setup && a.prov.PhoneConnected:

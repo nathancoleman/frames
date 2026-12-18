@@ -209,8 +209,8 @@ func (s *Store) UnhidePhotos(ctx context.Context, householdID, frameID string) e
 	})
 }
 
-// SetIntervalFromFrame changes a claimed frame's interval from its own screen.
-func (s *Store) SetIntervalFromFrame(ctx context.Context, frameID string, seconds int) (Frame, error) {
+// UpdateFromFrame changes a claimed frame's settings from its own screen.
+func (s *Store) UpdateFromFrame(ctx context.Context, frameID string, p FramePatch) (Frame, error) {
 	f, err := s.FrameByID(ctx, frameID)
 	if err != nil {
 		return f, err
@@ -218,5 +218,5 @@ func (s *Store) SetIntervalFromFrame(ctx context.Context, frameID string, second
 	if f.HouseholdID == "" {
 		return f, ErrNotFound
 	}
-	return s.UpdateFrame(ctx, f.HouseholdID, frameID, FramePatch{IntervalSeconds: &seconds})
+	return s.UpdateFrame(ctx, f.HouseholdID, frameID, p)
 }

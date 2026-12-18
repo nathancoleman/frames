@@ -1206,3 +1206,17 @@ func TestFrameUpdates(t *testing.T) {
 	assert.Equal(t, "new agent", string(bin.body))
 	assert.Equal(t, http.StatusUnauthorized, h.do("GET", "/frame/v1/update/agent", "", nil).status, "frames only")
 }
+
+func TestBrightness(t *testing.T) {
+	h := newHarness(t)
+	u := h.signIn("nathan-sub", "Nathan")
+	f := h.claimedFrame(u, "Den")
+	assert.Equal(t, 100, h.state(f, -1).Brightness)
+	require.Equal(t, http.StatusOK, h.do("PATCH", "/api/frames/"+f.id, u.auth, map[string]any{"brightness": 40}).status)
+	assert.Equal(t, 40, h.state(f, -1).Brightness)
+	assert.Equal(t, http.StatusBadRequest, h.do("PATCH", "/api/frames/"+f.id, u.auth, map[string]any{"brightness": 5}).status)
+	require.Equal(t, http.StatusNoContent, h.do("PATCH", "/frame/v1/settings", f.auth(), map[string]any{"brightness": 70}).status)
+	var fr store.Frame
+	h.do("GET", "/api/frames/"+f.id, u.auth, nil).decode(t, &fr)
+	assert.Equal(t, 70, fr.Brightness)
+}

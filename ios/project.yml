@@ -24,7 +24,7 @@ targets:
     info:
       path: Frames/Info.plist
       properties:
-        UIAppFonts: [Go-Medium.ttf, Go-Regular.ttf]
+        UIAppFonts: [Go-Medium.ttf, Go-Regular.ttf, Nunito.ttf]
         CFBundleDisplayName: Frames
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
@@ -66,6 +66,7 @@ targets:
     info:
       path: ShareExtension/Info.plist
       properties:
+        UIAppFonts: [Nunito.ttf]
         CFBundleDisplayName: Frames
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"

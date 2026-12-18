@@ -7,6 +7,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"unsafe"
@@ -36,13 +37,14 @@ type Framebuffer struct {
 	buf       []byte
 	mem       []byte // mmap of the framebuffer; nil falls back to write()
 	backlight []backlight
+	level     int // brightness, 10-100 percent
+	powered   bool
 	log       func(string, ...any)
 }
 
 type backlight struct {
-	path  string
-	saved string
-	on    string // value to write for "on" when nothing was saved (max_brightness, or 255)
+	path string
+	on   string // full brightness (max_brightness, or 255)
 }
 
 // OpenFramebuffer opens path and reads its geometry. rot turns the logical image onto the
@@ -78,7 +80,7 @@ func OpenFramebuffer(path string, rot geom.Rotation, logf func(string, ...any)) 
 		f.Close()
 		return nil, err
 	}
-	d := &Framebuffer{f: f, varInfo: vb, v: v, format: format, log: logf}
+	d := &Framebuffer{f: f, varInfo: vb, v: v, format: format, log: logf, level: 100}
 	// Draw on the page that is showing now; with surfaceflinger stopped nothing flips pages.
 	d.offset = int64(v.YOffset)*int64(format.LineLength) + int64(v.XOffset)*int64(format.BytesPerPix)
 	if end := d.offset + int64(format.PageSize()); fix.SmemLen > 0 && end > int64(fix.SmemLen) {
@@ -164,27 +166,37 @@ func (d *Framebuffer) SetPower(on bool) error {
 	}
 	_, _, errno := unix.Syscall(unix.SYS_IOCTL, d.f.Fd(), fbioBlank, uintptr(mode))
 	// FBIOBLANK doesn't switch the backlight off on every board, so do that too.
-	for i := range d.backlight {
-		b := &d.backlight[i]
-		if !on {
-			if cur, err := os.ReadFile(b.path); err == nil && strings.TrimSpace(string(cur)) != "0" {
-				b.saved = strings.TrimSpace(string(cur))
-			}
-			_ = os.WriteFile(b.path, []byte("0"), 0)
-		} else {
-			val := b.saved
-			if val == "" {
-				val = b.on
-			}
-			if val != "" {
-				_ = os.WriteFile(b.path, []byte(val), 0)
-			}
-		}
-	}
+	d.powered = on
+	d.writeBacklight()
 	if errno != 0 {
 		return fmt.Errorf("FBIOBLANK: %w", errno)
 	}
 	return nil
+}
+
+// SetBrightness sets the backlight to pct percent of full (10-100) while the screen is on.
+func (d *Framebuffer) SetBrightness(pct int) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.level = min(100, max(10, pct))
+	if d.powered {
+		d.writeBacklight()
+	}
+	return nil
+}
+
+func (d *Framebuffer) writeBacklight() {
+	for _, b := range d.backlight {
+		val := "0"
+		if d.powered {
+			full, err := strconv.Atoi(b.on)
+			if err != nil || full <= 0 {
+				full = 255
+			}
+			val = strconv.Itoa(max(1, full*d.level/100))
+		}
+		_ = os.WriteFile(b.path, []byte(val), 0)
+	}
 }
 
 func (d *Framebuffer) Close() error {

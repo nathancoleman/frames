@@ -22,7 +22,7 @@ func samplePhoto(w, h int) *image.RGBA {
 func TestControls(t *testing.T) {
 	for i, size := range []image.Point{{1280, 800}, {800, 1280}, {1280, 800}, {800, 1280}} {
 		large := i >= 2
-		s := ControlsState{Large: large, IntervalSeconds: 60, Fit: "cover", GuestURL: "https://frames.nathancoleman.dev/g/abcdefghijklmnopqrstuvwxyz",
+		s := ControlsState{Large: large, Brightness: 70, IntervalSeconds: 60, Fit: "cover", GuestURL: "https://frames.nathancoleman.dev/g/abcdefghijklmnopqrstuvwxyz",
 			GuestCode: "K7QA4M", SiteHost: "frames.nathancoleman.dev"}
 		img := Controls(samplePhoto(size.X, size.Y), s)
 		if dir := os.Getenv("FRAMES_PREVIEW"); dir != "" {

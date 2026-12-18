@@ -152,19 +152,24 @@ func (s *Server) guestUpload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"frame": f.Name})
 }
 
-// frameSettings lets a frame change its own interval from its screen.
+// frameSettings lets a frame change its own interval or brightness from its screen.
 func (s *Server) frameSettings(w http.ResponseWriter, r *http.Request, frameID string) {
 	var body struct {
-		IntervalSeconds int `json:"intervalSeconds"`
+		IntervalSeconds *int `json:"intervalSeconds"`
+		Brightness      *int `json:"brightness"`
 	}
 	if !readJSON(w, r, maxJSON, &body) {
 		return
 	}
-	if body.IntervalSeconds < 10 || body.IntervalSeconds > 86400 {
+	if body.IntervalSeconds != nil && (*body.IntervalSeconds < 10 || *body.IntervalSeconds > 86400) {
 		writeError(w, http.StatusBadRequest, "intervalSeconds must be 10 to 86400")
 		return
 	}
-	if _, err := s.store.SetIntervalFromFrame(r.Context(), frameID, body.IntervalSeconds); err != nil {
+	if body.Brightness != nil && (*body.Brightness < 10 || *body.Brightness > 100) {
+		writeError(w, http.StatusBadRequest, "brightness must be 10 to 100")
+		return
+	}
+	if _, err := s.store.UpdateFromFrame(r.Context(), frameID, store.FramePatch{IntervalSeconds: body.IntervalSeconds, Brightness: body.Brightness}); err != nil {
 		fail(w, err)
 		return
 	}

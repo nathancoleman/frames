@@ -71,7 +71,8 @@ type State struct {
 	Awake           *bool     `json:"awake"`
 	ShowCaptions    *bool     `json:"showCaptions"` // nil (older server) means true
 	ShowLocation    *bool     `json:"showLocation"`
-	EasyToSee       bool      `json:"easyToSee"` // bigger captions, fewer and bigger controls
+	EasyToSee       bool      `json:"easyToSee"`  // bigger captions, fewer and bigger controls
+	Brightness      int       `json:"brightness"` // 10-100 percent; 0 from an older server means 100
 	Playlist        []Item    `json:"playlist"`
 	Commands        []Command `json:"commands"`
 	GuestURL        string    `json:"guestUrl"`  // the QR code on the controls for adding a photo
@@ -258,6 +259,11 @@ func (c *Client) State(ctx context.Context, rev int64) (State, error) {
 // SetInterval changes the frame's interval from its own controls.
 func (c *Client) SetInterval(ctx context.Context, seconds int) error {
 	return c.send(ctx, "PATCH", "/frame/v1/settings", map[string]int{"intervalSeconds": seconds})
+}
+
+// SetBrightness changes the frame's brightness (10-100 percent) from its own controls.
+func (c *Client) SetBrightness(ctx context.Context, pct int) error {
+	return c.send(ctx, "PATCH", "/frame/v1/settings", map[string]int{"brightness": pct})
 }
 
 // HidePhoto stops this frame showing a photo.

@@ -15,6 +15,7 @@ struct FrameDetailView: View {
     @State private var commands = 0
     @State private var viewing: PhotoSelection?
     @State private var editingCaption: CaptionTarget?
+    @State private var brightnessDrag: Double?
 
     /// The same choices as the frame's touch controls.
     static let intervals = [30, 60, 300, 900, 3600]
@@ -323,6 +324,29 @@ struct FrameDetailView: View {
                         nightTime("Turns back on at", night.end, frame) { NightOff(start: night.start, end: $0) }
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+                Divider().overlay(Theme.hairline)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Brightness").foregroundStyle(Theme.ink)
+                        Spacer()
+                        Text("\(Int(brightnessDrag ?? Double(frame.brightness)))%")
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    HStack(spacing: 10) {
+                        Image(systemName: "sun.min").foregroundStyle(Theme.secondary)
+                        Slider(value: Binding(get: { brightnessDrag ?? Double(frame.brightness) },
+                                              set: { brightnessDrag = $0 }),
+                               in: 10...100, step: 10) { editing in
+                            guard !editing, let value = brightnessDrag.map(Int.init) else { return }
+                            brightnessDrag = nil
+                            guard value != frame.brightness else { return }
+                            Task { await model.update(frame.id, FramePatch(brightness: value)) { $0.brightness = value } }
+                        }
+                        .accessibilityLabel("Brightness")
+                        Image(systemName: "sun.max.fill").foregroundStyle(Theme.secondary)
+                    }
                 }
                 Divider().overlay(Theme.hairline)
                 Toggle(isOn: Binding(get: { frame.easyToSee }, set: { on in

@@ -28,9 +28,10 @@ enum Theme {
 
     /// The heading typeface. Every heading in the app and the share extension goes through
     /// `heading(_:)`, `heading(size:)` or `headingUIFont(_:)`, so changing the face is this one
-    /// line: set it to a bundled font's PostScript family (for example "Fraunces") once the font
-    /// file is in the targets and listed under UIAppFonts. nil uses New York, the system serif.
-    static let headingFamily: String? = nil
+    /// line: a bundled font's family, in the targets and listed under UIAppFonts. Nunito
+    /// (Shared/Fonts, SIL OFL) matches the frame's splash and the rounded look of the Ion app's
+    /// header. nil would use New York, the system serif.
+    static let headingFamily: String? = "Nunito"
 
     /// A heading font that follows Dynamic Type.
     static func heading(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font {

@@ -39,6 +39,7 @@
 	<array>
 		<string>Go-Medium.ttf</string>
 		<string>Go-Regular.ttf</string>
+		<string>Nunito.ttf</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

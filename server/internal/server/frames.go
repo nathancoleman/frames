@@ -129,6 +129,14 @@ func (s *Server) updateFrame(w http.ResponseWriter, r *http.Request, sess sessio
 		}
 		p.Orientation = &v
 	}
+	if raw, ok := body["brightness"]; ok {
+		var v int
+		if json.Unmarshal(raw, &v) != nil || v < 10 || v > 100 {
+			bad("brightness must be 10 to 100")
+			return
+		}
+		p.Brightness = &v
+	}
 	if raw, ok := body["intervalSeconds"]; ok {
 		var v int
 		if json.Unmarshal(raw, &v) != nil || v < 10 || v > 86400 {
