@@ -213,6 +213,15 @@ func main() {
 		if *runDir == "" {
 			*runDir = filepath.Join(*dataDir, "run")
 		}
+		// The data dir is otherwise root-only (0700); open the execute bit so the privilege-
+		// dropping wpa_supplicant/hostapd (running as the wifi user) can traverse into it to reach
+		// their config under <data>/wifi and <data>/run. 0711 allows traverse, not listing, and
+		// the sensitive files inside stay 0600/0700 root-owned.
+		if *wifiUID > 0 {
+			if err := os.Chmod(*dataDir, 0o711); err != nil {
+				logf("wifi: chmod %s 0711: %v", *dataDir, err)
+			}
+		}
 		lw := wifi.NewLinux(wifi.LinuxConfig{
 			Iface: *iface, APIface: *apIface, Driver: *wifiDriver,
 			WpaSupplicant: *wpaBin, Hostapd: *hostapdBin, IPBin: *ipBin, Insmod: *insmodBin,

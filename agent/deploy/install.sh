@@ -193,7 +193,10 @@ rm -f "$conf"
 
 root_script copy <<EOF
 mkdir -p $DEV_DIR/backup/system-apps
-chmod 0700 $DEV_DIR
+# 0711, not 0700: the Wi-Fi config lives under here and the privilege-dropping wpa_supplicant/
+# hostapd (wifi user) must traverse in to reach it. Traverse only, not listing; the files inside
+# stay 0600/0700 root-owned.
+chmod 0711 $DEV_DIR
 cp $TMP_DIR/frame-agent $DEV_DIR/frame-agent.new
 chmod 0700 $DEV_DIR/frame-agent.new
 mv $DEV_DIR/frame-agent.new $DEV_DIR/frame-agent
