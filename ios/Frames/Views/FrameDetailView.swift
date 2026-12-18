@@ -235,10 +235,9 @@ struct FrameDetailView: View {
                                     if let albumId = item.albumId { viewing = PhotoSelection(id: item.photoId, albumId: albumId) }
                                 } label: { Label("View photo", systemImage: "arrow.up.left.and.arrow.down.right") }
                                 if let albumId = item.albumId {
-                                    let captioned = model.photo(item.photoId, in: albumId)?.hasCaption == true
                                     Button {
                                         editingCaption = CaptionTarget(photoId: item.photoId, albumId: albumId)
-                                    } label: { Label(captioned ? "Edit caption" : "Add caption", systemImage: "captions.bubble") }
+                                    } label: { Label("Edit photo", systemImage: "slider.horizontal.3") }
                                 }
                             }
                             .accessibilityLabel("Show this photo now")

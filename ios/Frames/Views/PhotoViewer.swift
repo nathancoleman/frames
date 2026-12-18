@@ -58,7 +58,7 @@ struct PhotoMenu: ViewModifier {
                 Button {
                     editingCaption = CaptionTarget(photoId: photo.id, albumId: photo.albumId)
                 } label: {
-                    Label(photo.hasCaption ? "Edit caption" : "Add caption", systemImage: "captions.bubble")
+                    Label("Edit photo", systemImage: "slider.horizontal.3")
                 }
                 ForEach(model.framesToShow(albumId: photo.albumId)) { frame in
                     Button {
@@ -256,13 +256,13 @@ struct PhotoViewer: View {
                                 Button {
                                     editingCaption = CaptionTarget(photoId: current.id, albumId: albumId)
                                 } label: {
-                                    Label("Caption", systemImage: "captions.bubble")
+                                    Label("Edit", systemImage: "slider.horizontal.3")
                                         .font(.subheadline.weight(.semibold))
                                         .padding(.horizontal, 14)
                                         .frame(minHeight: 44)
                                         .background(.white.opacity(0.14), in: Capsule())
                                 }
-                                .accessibilityLabel(current.hasCaption ? "Edit caption" : "Add caption")
+                                .accessibilityLabel("Edit photo")
                                 ForEach(model.framesToShow(albumId: albumId)) { frame in
                                     Button {
                                         shownCount += 1
