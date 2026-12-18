@@ -20,6 +20,8 @@ type ControlsState struct {
 	IntervalSeconds int
 	Fit             string // "cover" or "whole": how the photo on screen is shown now
 	GuestURL        string // the QR code for adding a photo; none when empty
+	GuestCode       string // the same page as a code to type at SiteHost
+	SiteHost        string
 	Toast           string // a short confirmation over the controls
 }
 
@@ -67,7 +69,10 @@ func layoutControls(w, h int, s ControlsState) controlsLayout {
 
 	// The QR card for guests: right of the buttons in landscape, under them in portrait.
 	qrSide := c.px(96)
-	cardW, cardH := qrSide+c.px(20), qrSide+c.px(50)
+	cardW, cardH := qrSide+c.px(44), qrSide+c.px(50)
+	if s.GuestCode != "" {
+		cardH += c.px(46)
+	}
 	cx, cy := w/2, h*40/100
 	if portrait {
 		cy = h * 30 / 100
@@ -169,7 +174,22 @@ func Controls(base *image.RGBA, s ControlsState) *image.RGBA {
 		side := c.px(96)
 		c.QR(s.GuestURL, l.qr.Min.X+(l.qr.Dx()-side)/2, l.qr.Min.Y+c.px(10), side)
 		t := c.layout(Text{"Add your photo", medium, 13, ink}, l.qr.Dx(), 0)
-		c.drawBlock(t, l.qr.Min.X, l.qr.Max.Y-c.px(32), l.qr.Dx(), true)
+		y := l.qr.Min.Y + c.px(10) + side + c.px(8)
+		c.drawBlock(t, l.qr.Min.X, y, l.qr.Dx(), true)
+		if s.GuestCode != "" {
+			code := s.GuestCode
+			if len(code) == 6 {
+				code = code[:3] + "-" + code[3:]
+			}
+			sub := c.layout(Text{"or enter", regular, 10, Dim}, l.qr.Dx(), 0)
+			y += t.lineH + c.px(2)
+			c.drawBlock(sub, l.qr.Min.X, y, l.qr.Dx(), true)
+			cb := c.layout(Text{code, mono, 15, ink}, l.qr.Dx(), 0)
+			y += sub.lineH
+			c.drawBlock(cb, l.qr.Min.X, y, l.qr.Dx(), true)
+			at := c.layout(Text{"at " + s.SiteHost, regular, 9, Dim}, l.qr.Dx(), 0)
+			c.drawBlock(at, l.qr.Min.X, y+cb.lineH, l.qr.Dx(), true)
+		}
 	}
 
 	if s.Toast != "" {

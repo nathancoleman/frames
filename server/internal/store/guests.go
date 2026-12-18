@@ -11,16 +11,16 @@ import (
 // one more period after it's replaced, so someone who scanned it just before still gets in.
 const GuestTokenLife = 24 * time.Hour
 
-// GuestToken returns the token for the frame's guest QR code, making a new one when the current
-// one is a day old. It's empty when the frame isn't claimed or guests can't add photos.
-func (s *Store) GuestToken(ctx context.Context, frameID string) (string, error) {
-	var token string
-	err := s.tx(ctx, func(tx *sql.Tx, _ *changes) error {
+// GuestToken returns the token for the frame's guest QR code and the short code people can type
+// instead, making new ones when the current ones are a day old. Both are empty when the frame
+// isn't claimed or guests can't add photos.
+func (s *Store) GuestToken(ctx context.Context, frameID string) (token, code string, err error) {
+	err = s.tx(ctx, func(tx *sql.Tx, _ *changes) error {
 		var hh sql.NullString
 		var enabled bool
 		var at int64
-		err := tx.QueryRowContext(ctx, `SELECT household_id, guest_uploads, guest_token, guest_token_at
-			FROM frames WHERE id = ?`, frameID).Scan(&hh, &enabled, &token, &at)
+		err := tx.QueryRowContext(ctx, `SELECT household_id, guest_uploads, guest_token, guest_code, guest_token_at
+			FROM frames WHERE id = ?`, frameID).Scan(&hh, &enabled, &token, &code, &at)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -28,20 +28,89 @@ func (s *Store) GuestToken(ctx context.Context, frameID string) (string, error) 
 			return err
 		}
 		if !hh.Valid || !enabled {
-			token = ""
+			token, code = "", ""
 			return nil
 		}
 		now := s.now()
-		if token != "" && now.Sub(time.UnixMilli(at)) < GuestTokenLife {
+		if token != "" && code != "" && now.Sub(time.UnixMilli(at)) < GuestTokenLife {
 			return nil
+		}
+		nextCode, err := freeGuestCode(ctx, tx)
+		if err != nil {
+			return err
 		}
 		next := NewID()
 		_, err = tx.ExecContext(ctx, `UPDATE frames SET guest_prev_token = guest_token, guest_token = ?,
-			guest_token_at = ? WHERE id = ?`, next, ms(now), frameID)
-		token = next
+			guest_prev_code = guest_code, guest_code = ?, guest_token_at = ? WHERE id = ?`, next, nextCode, ms(now), frameID)
+		token, code = next, nextCode
 		return err
 	})
-	return token, err
+	return token, code, err
+}
+
+// GuestCodeAlphabet leaves out letters and digits people mix up (0/O, 1/I/L).
+const GuestCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+// freeGuestCode makes a 6-character code no frame is using now or as its previous code.
+func freeGuestCode(ctx context.Context, tx *sql.Tx) (string, error) {
+	for range 20 {
+		b := make([]byte, 6)
+		r := NewID() // base32 random; map each byte into the alphabet
+		for i := range b {
+			b[i] = GuestCodeAlphabet[int(r[i])%len(GuestCodeAlphabet)]
+		}
+		code := string(b)
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM frames WHERE guest_code = ? OR guest_prev_code = ?`,
+			code, code).Scan(&n); err != nil {
+			return "", err
+		}
+		if n == 0 {
+			return code, nil
+		}
+	}
+	return "", errors.New("couldn't find a free guest code")
+}
+
+// NormalizeGuestCode makes typed input comparable: upper case, without spaces or dashes.
+func NormalizeGuestCode(s string) string {
+	var b []byte
+	for _, c := range []byte(s) {
+		switch {
+		case c >= 'a' && c <= 'z':
+			b = append(b, c-'a'+'A')
+		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+			b = append(b, c)
+		}
+	}
+	return string(b)
+}
+
+// GuestTokenForCode turns a typed guest code into the token for that frame's guest page, with
+// the same lifetimes as the QR code. ErrNotFound for a wrong or expired code.
+func (s *Store) GuestTokenForCode(ctx context.Context, typed string) (string, error) {
+	code := NormalizeGuestCode(typed)
+	if len(code) != 6 {
+		return "", ErrNotFound
+	}
+	var token, prevToken, current string
+	var at int64
+	err := s.db.QueryRowContext(ctx, `SELECT guest_token, guest_prev_token, guest_code, guest_token_at FROM frames
+		WHERE household_id IS NOT NULL AND guest_uploads = 1 AND (guest_code = ? OR guest_prev_code = ?)`,
+		code, code).Scan(&token, &prevToken, &current, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if code != current {
+		token = prevToken
+	}
+	if _, err := s.GuestFrame(ctx, token); err != nil {
+		return "", err
+	}
+	return token, nil
 }
 
 // GuestFrame finds the claimed frame a guest QR token belongs to. ErrNotFound covers a wrong or

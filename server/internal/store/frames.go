@@ -109,6 +109,9 @@ type FrameState struct {
 	Commands        []Command      `json:"commands"`
 	// GuestURL is the page the frame's QR code opens to add a photo; empty when guests can't.
 	GuestURL string `json:"guestUrl,omitempty"`
+	// GuestCode is the same page as a short code to type at the site, and SiteURL where.
+	GuestCode string `json:"guestCode,omitempty"`
+	SiteURL   string `json:"siteUrl,omitempty"`
 }
 
 type Event struct {

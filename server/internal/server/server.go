@@ -61,8 +61,9 @@ type Server struct {
 
 	waiters    *notifier
 	claimFails *limiter
-	// guestUploads counts guest photos per frame in the last hour.
+	// guestUploads counts guest photos per frame in the last hour; codeTries wrong codes per address.
 	guestUploads *limiter
+	codeTries    *limiter
 	pushMu       sync.Mutex
 	lastPush     map[string]time.Time
 	pushes       sync.WaitGroup
@@ -85,6 +86,7 @@ func New(st *store.Store, ph *photos.Store, cfg Config) *Server {
 		waiters:      newNotifier(),
 		claimFails:   &limiter{fails: map[string][]time.Time{}},
 		guestUploads: &limiter{fails: map[string][]time.Time{}},
+		codeTries:    &limiter{fails: map[string][]time.Time{}},
 		lastPush:     map[string]time.Time{},
 	}
 	for _, sub := range cfg.AllowedSubs {
@@ -144,6 +146,10 @@ func New(st *store.Store, ph *photos.Store, cfg Config) *Server {
 	// The page a frame's QR code opens, for anyone at the frame to add a photo.
 	mux.HandleFunc("GET /g/{token}", s.guestPageView)
 	mux.HandleFunc("POST /g/{token}/photos", s.guestUpload)
+
+	// The site's front page: type the code from a frame to add a photo to it.
+	mux.HandleFunc("GET /{$}", s.homePage)
+	mux.HandleFunc("GET /code", s.enterCode)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

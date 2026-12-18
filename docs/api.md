@@ -93,7 +93,7 @@ means the frame should say `hello` again. `Authorization: Frame <frameId>.<secre
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
 | POST | `/frame/v1/hello` | `{frameId, secret, claimKeyHash (sha256 hex of claimKey), model, screen: {width, height}, version, hasMotionSensor}` | `{claimed}`. First contact registers the frame; later ones must send the same secret (`401` otherwise) |
-| GET | `/frame/v1/state?rev=N` | | Long poll, up to 45 s: answers as soon as the state's `rev` > N, else with the same state. `{rev, claimed, name, orientation, intervalSeconds, nightOff, awake, showCaptions, showLocation, playlist: [{photoId, albumId, caption, location, captionPosition, width, height, fit}] (albums in the household's order, each album's photos in album order), commands: [{id, action, photoId}], guestUrl?}`. `guestUrl` is the page the frame's QR code opens so anyone at the frame can add a photo; absent when `guestUploads` is off |
+| GET | `/frame/v1/state?rev=N` | | Long poll, up to 45 s: answers as soon as the state's `rev` > N, else with the same state. `{rev, claimed, name, orientation, intervalSeconds, nightOff, awake, showCaptions, showLocation, playlist: [{photoId, albumId, caption, location, captionPosition, width, height, fit}] (albums in the household's order, each album's photos in album order), commands: [{id, action, photoId}], guestUrl?, guestCode?, siteUrl?}`. `guestUrl` is the page the frame's QR code opens so anyone at the frame can add a photo; absent when `guestUploads` is off |
 | POST | `/frame/v1/commands/{id}/done` | | `204` |
 | GET | `/frame/v1/photos/{photoId}?w=&h=&fit=fill` | | JPEG cropped to fill exactly w×h (16–2048 each); `fit=contain` scales to fit; without `w` and `h`, the `large` size. A photo's `fit` decides: `cover` fills the screen, `whole` shows all of it over a blurred copy of itself, `auto` fills when the photo's shape is within 1.34× of the screen's (from the playlist's `width`/`height`) and shows it whole otherwise |
 | PATCH | `/frame/v1/settings` | `{intervalSeconds}` (10–86400), changed on the frame's own screen | `204` |
@@ -134,10 +134,12 @@ Anyone at a frame can add a photo by scanning the QR code on its controls, no ap
 
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
+| GET | `/` | | The site's front page: type the six-character code from a frame's controls |
+| GET | `/code?c=ABC234` | | `303` to that frame's `/g/{token}` (case, spaces and dashes ignored); the front page again with an error for a wrong or expired code, `429` after 20 wrong codes from one address in an hour |
 | GET | `/g/{token}` | | The web page: pick a photo, add a name and caption, choose **Cover the screen** or **Whole photo**. It resizes the photo in the browser (HEIC becomes JPEG) |
 | POST | `/g/{token}/photos` | JPEG bytes; `X-Guest-Name`, `X-Caption` (percent-encoded), `X-Fit` (`cover`/`whole`/`auto`) | `201`; `404` wrong or expired code, or guests turned off; `429` after 30 photos in an hour for that frame |
 
-The token changes every 24 hours and the previous one keeps working for one more day, so a photo of
+The token and its six-character `guestCode` (letters and digits that can't be mistaken for each other) change every 24 hours, and the previous ones keep working for one more day, so a photo of
 the code stops working after at most two days. A guest photo goes in the frame's own guests album
 (`<frame name> guests`, made and added to the frame the first time), its caption reads
 "`<caption> — <name>`" or "From `<name>`", the frame shows it next, and the household gets a push.

@@ -136,13 +136,14 @@ poll:
 		return
 	}
 	if st.Claimed {
-		token, err := s.store.GuestToken(ctx, frameID)
+		token, code, err := s.store.GuestToken(ctx, frameID)
 		if err != nil {
 			fail(w, err)
 			return
 		}
 		if token != "" {
 			st.GuestURL = publicURL(r) + "/g/" + token
+			st.GuestCode, st.SiteURL = code, publicURL(r)
 		}
 	}
 	writeJSON(w, http.StatusOK, st)

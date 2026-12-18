@@ -1131,3 +1131,37 @@ func TestPauseAndHideFromApp(t *testing.T) {
 	stranger := h.stranger()
 	assert.Equal(t, http.StatusNotFound, h.do("POST", "/api/frames/"+f.id+"/hidden", stranger.auth, map[string]any{"photoId": p.ID}).status)
 }
+
+func TestGuestCode(t *testing.T) {
+	h := newHarness(t)
+	u := h.signIn("nathan-sub", "Nathan")
+	f := h.claimedFrame(u, "Den")
+	st := h.state(f, -1)
+	require.Len(t, st.GuestCode, 6)
+	assert.NotEmpty(t, st.SiteURL)
+	token := st.GuestURL[strings.LastIndex(st.GuestURL, "/")+1:]
+
+	home := h.do("GET", "/", "", nil)
+	require.Equal(t, http.StatusOK, home.status)
+	assert.Contains(t, string(home.body), "Add a photo to a frame")
+
+	// Typed in any case, with a dash, it goes to the frame's guest page.
+	typed := strings.ToLower(st.GuestCode[:3]) + "-" + st.GuestCode[3:]
+	r := h.do("GET", "/code?c="+typed, "", nil) // follows the redirect
+	require.Equal(t, http.StatusOK, r.status)
+	assert.Contains(t, string(r.body), "Add a photo to Den")
+
+	// Wrong codes are refused, and an address that guesses too much is stopped.
+	for range CodeTriesPerHour {
+		assert.Equal(t, http.StatusNotFound, h.do("GET", "/code?c=ZZZZZZ", "", nil).status)
+	}
+	assert.Equal(t, http.StatusTooManyRequests, h.do("GET", "/code?c="+st.GuestCode, "", nil).status)
+
+	// Yesterday's code still works for a day after it changes.
+	h.clock.Advance(25 * time.Hour)
+	next := h.state(f, -1).GuestCode
+	assert.NotEqual(t, st.GuestCode, next)
+	tok, err := h.store.GuestTokenForCode(t.Context(), st.GuestCode)
+	require.NoError(t, err)
+	assert.Equal(t, token, tok)
+}

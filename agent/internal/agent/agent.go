@@ -754,7 +754,8 @@ func (a *Agent) controlsState(w, h int, now time.Time) render.ControlsState {
 		}
 	}
 	if a.state != nil {
-		cs.GuestURL = a.state.GuestURL
+		cs.GuestURL, cs.GuestCode = a.state.GuestURL, a.state.GuestCode
+		cs.SiteHost = strings.TrimPrefix(strings.TrimPrefix(a.state.SiteURL, "https://"), "http://")
 	}
 	if now.Before(a.toastUntil) {
 		cs.Toast = a.toast
@@ -927,7 +928,7 @@ func (a *Agent) render() {
 		if !a.controlsUntil.IsZero() && draw != nil && (strings.HasPrefix(sig, "photo:") || sig == "empty") {
 			cs := a.controlsState(lw, lh, time.Now())
 			base := draw
-			sig += fmt.Sprintf("|controls:%v:%d:%s:%s:%s", cs.Paused, cs.IntervalSeconds, cs.Fit, cs.GuestURL, cs.Toast)
+			sig += fmt.Sprintf("|controls:%v:%d:%s:%s:%s:%s", cs.Paused, cs.IntervalSeconds, cs.Fit, cs.GuestURL, cs.GuestCode, cs.Toast)
 			draw = func() *image.RGBA { return render.Controls(base(), cs) }
 		}
 	case a.prov.Mode == provision.Setup && a.prov.PhoneConnected:

@@ -72,6 +72,8 @@ type State struct {
 	Playlist        []Item    `json:"playlist"`
 	Commands        []Command `json:"commands"`
 	GuestURL        string    `json:"guestUrl"` // the QR code on the controls for adding a photo
+	GuestCode       string    `json:"guestCode"` // the same, to type at SiteURL
+	SiteURL         string    `json:"siteUrl"`
 }
 
 // Item returns the playlist entry for a photo.

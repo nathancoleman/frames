@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#EEF3F7">
+<title>Frames</title>
+<style>
+  :root { --ink: #17202B; --sub: #5A6B7B; --line: #C9D6E2; --paper: #F7FAFC; --blue: #2F5D7E; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; }
+  body { font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink);
+    background: linear-gradient(#EEF3F7, #D9E3EC) fixed; padding: max(32px, env(safe-area-inset-top)) 20px max(32px, env(safe-area-inset-bottom)); }
+  main { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .mark { width: 52px; height: 44px; }
+  h1 { font-size: 28px; line-height: 1.15; margin: 6px 0 0; letter-spacing: -0.01em; }
+  p { margin: 0; color: var(--sub); }
+  .card { background: var(--paper); border-radius: 18px; padding: 18px; box-shadow: 0 1px 0 rgba(23,32,43,.06), 0 8px 24px rgba(30,50,71,.10); }
+  label { display: block; font-size: 15px; color: var(--sub); margin-bottom: 8px; }
+  input { width: 100%; height: 60px; border: 1px solid var(--line); border-radius: 14px; padding: 0 16px; background: #fff; color: var(--ink);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 28px; letter-spacing: .14em; text-align: center; text-transform: uppercase; }
+  input:focus { outline: 2px solid var(--blue); outline-offset: -1px; border-color: transparent; }
+  button { width: 100%; height: 56px; margin-top: 14px; border: 0; border-radius: 14px; background: var(--ink); color: #fff;
+    font-family: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
+  .err { color: #A23B2A; font-size: 15px; margin-top: 12px; text-align: center; }
+  .hint { font-size: 14px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <svg class="mark" viewBox="172 222 680 580" aria-hidden="true">
+    <rect x="172" y="222" width="680" height="580" rx="34" fill="#17202B"/>
+    <clipPath id="ph"><rect x="216" y="266" width="592" height="492" rx="10"/></clipPath>
+    <g clip-path="url(#ph)">
+      <rect x="216" y="266" width="592" height="492" fill="#CFE2F0"/>
+      <circle cx="627" cy="397" r="85" fill="#F2C14E"/>
+      <path d="M216 758 V524 C336 424 552 434 808 594 V758 Z" fill="#6FA3C7"/>
+      <path d="M216 758 V694 C472 624 688 504 808 554 V758 Z" fill="#2F5D7E"/>
+    </g>
+  </svg>
+  <h1>Add a photo to a frame</h1>
+  <p>Tap the frame's screen. Scan the code there, or type the six letters and numbers under it.</p>
+  <form class="card" action="/code" method="get" autocomplete="off">
+    <label for="c">Code from the frame</label>
+    <input id="c" name="c" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="7"
+      placeholder="ABC-234" value="{{.Code}}" autofocus required>
+    <button type="submit">Continue</button>
+    {{if .Error}}<p class="err" role="alert">{{.Error}}</p>{{end}}
+  </form>
+  <p class="hint">Codes change every day.</p>
+</main>
+</body>
+</html>

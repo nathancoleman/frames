@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"strings"
 
@@ -233,4 +234,63 @@ func (s *Server) hidePhoto(w http.ResponseWriter, r *http.Request, sess session)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// CodeTriesPerHour caps wrong codes from one address, so codes can't be guessed.
+const CodeTriesPerHour = 20
+
+//go:embed home.html
+var homeHTML string
+
+var homeTemplate = template.Must(template.New("home").Parse(homeHTML))
+
+func (s *Server) renderHome(w http.ResponseWriter, status int, code, msg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.WriteHeader(status)
+	if err := homeTemplate.Execute(w, struct{ Code, Error string }{code, msg}); err != nil {
+		log.Printf("home page: %v", err)
+	}
+}
+
+// homePage is the site's front page: type a frame's code to add a photo to it.
+func (s *Server) homePage(w http.ResponseWriter, r *http.Request) {
+	s.renderHome(w, http.StatusOK, "", "")
+}
+
+// enterCode sends a typed code on to that frame's guest page.
+func (s *Server) enterCode(w http.ResponseWriter, r *http.Request) {
+	typed := r.URL.Query().Get("c")
+	addr := clientAddr(r)
+	now := s.cfg.Now()
+	if s.codeTries.recent(addr, now) >= CodeTriesPerHour {
+		s.renderHome(w, http.StatusTooManyRequests, typed, "Too many tries. Wait an hour, or scan the code on the frame.")
+		return
+	}
+	token, err := s.store.GuestTokenForCode(r.Context(), typed)
+	if errors.Is(err, store.ErrNotFound) {
+		s.codeTries.add(addr, now)
+		s.renderHome(w, http.StatusNotFound, typed, "That code doesn't match a frame. Check the one on its screen; codes change every day.")
+		return
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/g/"+token, http.StatusSeeOther)
+}
+
+// clientAddr is the visitor's address. Behind the proxy it's the last X-Forwarded-For entry,
+// the one the proxy added; earlier entries come from the client and can be made up.
+func clientAddr(r *http.Request) string {
+	if f := r.Header.Get("X-Forwarded-For"); f != "" {
+		parts := strings.Split(f, ",")
+		return strings.TrimSpace(parts[len(parts)-1])
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
