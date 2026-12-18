@@ -61,9 +61,11 @@ type Server struct {
 
 	waiters    *notifier
 	claimFails *limiter
-	pushMu     sync.Mutex
-	lastPush   map[string]time.Time
-	pushes     sync.WaitGroup
+	// guestUploads counts guest photos per frame in the last hour.
+	guestUploads *limiter
+	pushMu       sync.Mutex
+	lastPush     map[string]time.Time
+	pushes       sync.WaitGroup
 }
 
 func New(st *store.Store, ph *photos.Store, cfg Config) *Server {
@@ -79,10 +81,11 @@ func New(st *store.Store, ph *photos.Store, cfg Config) *Server {
 
 	s := &Server{
 		store: st, photos: ph, cfg: cfg,
-		allowed:    map[string]bool{},
-		waiters:    newNotifier(),
-		claimFails: &limiter{fails: map[string][]time.Time{}},
-		lastPush:   map[string]time.Time{},
+		allowed:      map[string]bool{},
+		waiters:      newNotifier(),
+		claimFails:   &limiter{fails: map[string][]time.Time{}},
+		guestUploads: &limiter{fails: map[string][]time.Time{}},
+		lastPush:     map[string]time.Time{},
 	}
 	for _, sub := range cfg.AllowedSubs {
 		if sub != "" {
@@ -113,6 +116,7 @@ func New(st *store.Store, ph *photos.Store, cfg Config) *Server {
 	mux.HandleFunc("DELETE /api/frames/{id}", s.user(s.deleteFrame))
 	mux.HandleFunc("POST /api/frames/{id}/commands", s.user(s.sendCommand))
 	mux.HandleFunc("GET /api/frames/{id}/events", s.user(s.listEvents))
+	mux.HandleFunc("DELETE /api/frames/{id}/hidden", s.user(s.unhidePhotos))
 
 	mux.HandleFunc("GET /api/albums", s.user(s.listAlbums))
 	mux.HandleFunc("POST /api/albums", s.user(s.createAlbum))
@@ -132,6 +136,12 @@ func New(st *store.Store, ph *photos.Store, cfg Config) *Server {
 	mux.HandleFunc("POST /frame/v1/commands/{id}/done", s.frame(s.commandDone))
 	mux.HandleFunc("GET /frame/v1/photos/{id}", s.frame(s.framePhoto))
 	mux.HandleFunc("POST /frame/v1/events", s.frame(s.frameEvents))
+	mux.HandleFunc("PATCH /frame/v1/settings", s.frame(s.frameSettings))
+	mux.HandleFunc("POST /frame/v1/photos/{id}/hide", s.frame(s.frameHide))
+
+	// The page a frame's QR code opens, for anyone at the frame to add a photo.
+	mux.HandleFunc("GET /g/{token}", s.guestPageView)
+	mux.HandleFunc("POST /g/{token}/photos", s.guestUpload)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

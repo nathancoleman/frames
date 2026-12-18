@@ -55,6 +55,10 @@ type Frame struct {
 	// Standing is the way the frame last said it's showing photos, "landscape" or "portrait";
 	// empty until it says. With orientation auto it follows the frame being turned.
 	Standing string `json:"standing,omitempty"`
+	// GuestUploads lets anyone at the frame add a photo through the QR code on its controls.
+	GuestUploads bool `json:"guestUploads"`
+	// HiddenCount is how many photos were hidden from this frame's screen.
+	HiddenCount int `json:"hiddenCount"`
 
 	HouseholdID string `json:"-"`
 	Rev         int64  `json:"-"`
@@ -101,6 +105,8 @@ type FrameState struct {
 	ShowLocation    bool           `json:"showLocation"`
 	Playlist        []PlaylistItem `json:"playlist"`
 	Commands        []Command      `json:"commands"`
+	// GuestURL is the page the frame's QR code opens to add a photo; empty when guests can't.
+	GuestURL string `json:"guestUrl,omitempty"`
 }
 
 type Event struct {
@@ -121,12 +127,13 @@ type FramePatch struct {
 	AlbumIDs        *[]string
 	ShowCaptions    *bool
 	ShowLocation    *bool
+	GuestUploads    *bool
 }
 
 const frameSelect = `SELECT f.id, f.name, f.orientation, f.interval_seconds, f.night_start, f.night_end,
 	f.awake, f.online, f.last_seen_at, f.model, f.screen_width, f.screen_height, f.has_motion,
 	f.show_captions, f.show_location, COALESCE(f.household_id, ''), f.rev, f.current_photo_id, COALESCE(p.album_id, ''),
-	f.standing
+	f.standing, f.guest_uploads, (SELECT COUNT(*) FROM frame_hidden h WHERE h.frame_id = f.id)
 	FROM frames f LEFT JOIN photos p ON p.id = f.current_photo_id AND p.household_id = f.household_id `
 
 func scanFrame(row interface{ Scan(...any) error }) (Frame, error) {
@@ -135,7 +142,7 @@ func scanFrame(row interface{ Scan(...any) error }) (Frame, error) {
 	var lastSeen sql.NullInt64
 	err := row.Scan(&f.ID, &f.Name, &f.Orientation, &f.IntervalSeconds, &nightStart, &nightEnd,
 		&f.Awake, &f.Online, &lastSeen, &f.Model, &f.Screen.Width, &f.Screen.Height, &f.HasMotionSensor,
-		&f.ShowCaptions, &f.ShowLocation, &f.HouseholdID, &f.Rev, &currentPhoto, &currentAlbum, &f.Standing)
+		&f.ShowCaptions, &f.ShowLocation, &f.HouseholdID, &f.Rev, &currentPhoto, &currentAlbum, &f.Standing, &f.GuestUploads, &f.HiddenCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, ErrNotFound
 	}
@@ -333,6 +340,7 @@ func (s *Store) FrameState(ctx context.Context, id string) (FrameState, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.album_id, p.sha256, p.source_id, p.caption, p.location, p.caption_position, p.width, p.height, p.fit
 		FROM photos p JOIN frame_albums fa ON fa.album_id = p.album_id JOIN albums a ON a.id = p.album_id
 		WHERE fa.frame_id = ? AND p.household_id = ?
+		AND p.id NOT IN (SELECT photo_id FROM frame_hidden WHERE frame_id = fa.frame_id)
 		ORDER BY a.position, a.created_at DESC, a.id, p.position, p.added_at DESC, p.id`, id, householdID.String)
 	if err != nil {
 		return st, err
@@ -492,14 +500,17 @@ func (s *Store) UpdateFrame(ctx context.Context, householdID, id string, p Frame
 		if p.ShowLocation != nil {
 			f.ShowLocation = *p.ShowLocation
 		}
+		if p.GuestUploads != nil {
+			f.GuestUploads = *p.GuestUploads
+		}
 		var start, end string
 		if f.NightOff != nil {
 			start, end = f.NightOff.Start, f.NightOff.End
 		}
 
 		if _, err := tx.ExecContext(ctx, `UPDATE frames SET name = ?, orientation = ?, interval_seconds = ?,
-			night_start = ?, night_end = ?, show_captions = ?, show_location = ? WHERE id = ?`, f.Name,
-			f.Orientation, f.IntervalSeconds, start, end, f.ShowCaptions, f.ShowLocation, id); err != nil {
+			night_start = ?, night_end = ?, show_captions = ?, show_location = ?, guest_uploads = ? WHERE id = ?`, f.Name,
+			f.Orientation, f.IntervalSeconds, start, end, f.ShowCaptions, f.ShowLocation, f.GuestUploads, id); err != nil {
 			return err
 		}
 

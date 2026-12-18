@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#EEF3F7">
+<title>{{if .OK}}Add a photo to {{.Name}}{{else}}Frames{{end}}</title>
+<style>
+  :root { --ink: #17202B; --sub: #5A6B7B; --line: #C9D6E2; --paper: #F7FAFC; --blue: #2F5D7E; --sky: #BFD9EC; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; }
+  body { font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--ink);
+    background: linear-gradient(#EEF3F7, #D9E3EC) fixed; padding: max(24px, env(safe-area-inset-top)) 20px max(32px, env(safe-area-inset-bottom)); }
+  main { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .mark { width: 44px; height: 44px; }
+  h1 { font-size: 26px; line-height: 1.15; margin: 4px 0 0; letter-spacing: -0.01em; }
+  p.lead { margin: 0; color: var(--sub); }
+  .card { background: var(--paper); border-radius: 18px; padding: 16px; box-shadow: 0 1px 0 rgba(23,32,43,.06), 0 8px 24px rgba(30,50,71,.10); }
+  .pick { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 56px; border: 0; border-radius: 14px;
+    background: var(--ink); color: #fff; font-family: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
+  .pick.secondary { background: transparent; color: var(--blue); height: 44px; }
+  input[type=file] { display: none; }
+  .screen { position: relative; margin: 0 auto; background: #0b0b0b; border: 10px solid var(--ink); border-radius: 12px; overflow: hidden;
+    box-shadow: 0 14px 30px rgba(30,50,71,.28); }
+  .screen.land { width: 100%; aspect-ratio: 16 / 10; }
+  .screen.port { width: 62%; aspect-ratio: 10 / 16; }
+  .screen img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .screen .back { object-fit: cover; filter: blur(18px) brightness(.62); transform: scale(1.15); }
+  .screen .front { object-fit: contain; transition: opacity .2s; }
+  .screen.cover .front { object-fit: cover; }
+  .screen.cover .back { opacity: 0; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; background: #E3EBF2; border-radius: 12px; padding: 3px; margin-top: 14px; }
+  .seg button { height: 40px; border: 0; border-radius: 9px; background: transparent; font-family: inherit; font-size: 15px; font-weight: 500; color: var(--ink); cursor: pointer; }
+  .seg button[aria-pressed=true] { background: #fff; box-shadow: 0 1px 3px rgba(23,32,43,.18); font-weight: 600; }
+  label { display: block; font-size: 14px; color: var(--sub); margin: 14px 0 6px; }
+  input[type=text] { width: 100%; height: 48px; border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; font-family: inherit; font-size: 17px; background: #fff; color: var(--ink); }
+  input[type=text]:focus { outline: 2px solid var(--blue); outline-offset: -1px; border-color: transparent; }
+  .send { margin-top: 18px; }
+  .send:disabled { opacity: .55; }
+  .msg { text-align: center; color: var(--sub); font-size: 15px; min-height: 1.4em; margin: 10px 0 0; }
+  .msg.err { color: #A23B2A; }
+  .done { text-align: center; padding: 28px 16px; }
+  .done h2 { margin: 10px 0 6px; font-size: 22px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <svg class="mark" viewBox="172 222 680 580" aria-hidden="true">
+    <rect x="172" y="222" width="680" height="580" rx="34" fill="#17202B"/>
+    <clipPath id="ph"><rect x="216" y="266" width="592" height="492" rx="10"/></clipPath>
+    <g clip-path="url(#ph)">
+      <rect x="216" y="266" width="592" height="492" fill="#CFE2F0"/>
+      <circle cx="627" cy="397" r="85" fill="#F2C14E"/>
+      <path d="M216 758 V524 C336 424 552 434 808 594 V758 Z" fill="#6FA3C7"/>
+      <path d="M216 758 V694 C472 624 688 504 808 554 V758 Z" fill="#2F5D7E"/>
+    </g>
+  </svg>
+{{if .OK}}
+  <section id="form">
+    <h1>Add a photo to {{.Name}}</h1>
+    <p class="lead">It shows on the frame as soon as you send it.</p>
+  </section>
+
+  <div class="card" id="choose">
+    <button class="pick" id="pickBtn" type="button">Choose a photo</button>
+    <input type="file" id="file" accept="image/*">
+  </div>
+
+  <div class="card" id="edit" hidden>
+    <div class="screen {{if .Portrait}}port{{else}}land{{end}}" id="screen">
+      <img class="back" id="back" alt="">
+      <img class="front" id="front" alt="Your photo on the frame">
+    </div>
+    <div class="seg" role="group" aria-label="How the frame shows it">
+      <button type="button" data-fit="cover" aria-pressed="false">Cover the screen</button>
+      <button type="button" data-fit="whole" aria-pressed="true">Whole photo</button>
+    </div>
+    <label for="who">Your name (optional)</label>
+    <input type="text" id="who" maxlength="40" autocomplete="given-name" enterkeyhint="next">
+    <label for="cap">Caption (optional)</label>
+    <input type="text" id="cap" maxlength="200" enterkeyhint="send">
+    <button class="pick send" id="send" type="button">Show it on the frame</button>
+    <button class="pick secondary" id="again" type="button">Choose a different photo</button>
+    <p class="msg" id="msg" role="status"></p>
+  </div>
+
+  <div class="card done" id="done" hidden>
+    <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#2F5D7E"/><path d="M14 24.5l7 7 13-14" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h2>Sent</h2>
+    <p class="lead">Look at {{.Name}}. Your photo is up next.</p>
+    <button class="pick secondary" id="another" type="button">Add another photo</button>
+  </div>
+{{else}}
+  <h1>This code has expired</h1>
+  <p class="lead">Tap the frame's screen and scan the code there again.</p>
+{{end}}
+</main>
+{{if .OK}}
+<script>
+(function () {
+  var file = document.getElementById('file'), screen = document.getElementById('screen');
+  var front = document.getElementById('front'), back = document.getElementById('back');
+  var msg = document.getElementById('msg'), send = document.getElementById('send');
+  var segs = document.querySelectorAll('.seg button');
+  var fit = 'whole', jpeg = null, url = null;
+  var portrait = screen.classList.contains('port');
+
+  function show(id, on) { document.getElementById(id).hidden = !on; }
+  function setFit(f) {
+    fit = f;
+    screen.classList.toggle('cover', f === 'cover');
+    segs.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.fit === f)); });
+  }
+  segs.forEach(function (b) { b.onclick = function () { setFit(b.dataset.fit); }; });
+  document.getElementById('pickBtn').onclick = document.getElementById('again').onclick = function () { file.click(); };
+  document.getElementById('another').onclick = function () { show('done', false); show('form', true); show('choose', true); file.value = ''; file.click(); };
+
+  // Decode (Safari reads HEIC), shrink to at most 2560px, and re-encode as JPEG in the browser.
+  file.onchange = function () {
+    var f = file.files && file.files[0];
+    if (!f) return;
+    msg.textContent = ''; msg.className = 'msg';
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(f);
+    var img = new Image();
+    img.onload = function () {
+      var w = img.naturalWidth, h = img.naturalHeight, s = Math.min(1, 2560 / Math.max(w, h));
+      var c = document.createElement('canvas');
+      c.width = Math.round(w * s); c.height = Math.round(h * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(function (b) {
+        if (!b) { fail("That photo couldn't be read. Try another."); return; }
+        jpeg = b;
+        front.src = back.src = url;
+        // Suggest the fit the frame would pick: cover when the shapes are close.
+        var r = (w / h) / (portrait ? 10 / 16 : 16 / 10);
+        if (r < 1) r = 1 / r;
+        setFit(r <= 1.34 ? 'cover' : 'whole');
+        show('choose', false); show('edit', true);
+        send.disabled = false;
+      }, 'image/jpeg', 0.88);
+    };
+    img.onerror = function () { fail("That photo couldn't be read. Try another."); };
+    img.src = url;
+  };
+
+  function fail(t) { msg.textContent = t; msg.className = 'msg err'; send.disabled = false; send.textContent = 'Show it on the frame'; }
+
+  send.onclick = function () {
+    if (!jpeg) return;
+    send.disabled = true; send.textContent = 'Sending…'; msg.textContent = ''; msg.className = 'msg';
+    fetch(location.pathname.replace(/\/$/, '') + '/photos', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'image/jpeg', 'X-Fit': fit,
+        'X-Guest-Name': encodeURIComponent(document.getElementById('who').value.trim()),
+        'X-Caption': encodeURIComponent(document.getElementById('cap').value.trim())
+      },
+      body: jpeg
+    }).then(function (res) {
+      if (res.ok) {
+        show('edit', false); show('form', false); show('done', true);
+        send.disabled = false; send.textContent = 'Show it on the frame'; jpeg = null;
+        return;
+      }
+      return res.json().then(function (j) { fail(j.error || 'That didn\'t send. Try again.'); },
+        function () { fail('That didn\'t send. Try again.'); });
+    }, function () { fail('No connection. Check your internet and try again.'); });
+  };
+})();
+</script>
+{{end}}
+</body>
+</html>

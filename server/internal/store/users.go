@@ -26,6 +26,8 @@ func (n Notify) Allows(kind string) bool {
 		return n.Moved
 	case "offline":
 		return n.Offline
+	case "guest": // a visitor added a photo: always worth knowing
+		return true
 	}
 	return false
 }

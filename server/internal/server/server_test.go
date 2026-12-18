@@ -1016,3 +1016,79 @@ func TestPhotoFit(t *testing.T) {
 	q, _ := h.upload(u, a.ID, testJPEG(t, 48, 64))
 	assert.Equal(t, "auto", q.Fit, "auto unless asked")
 }
+
+func TestGuestUploads(t *testing.T) {
+	h := newHarness(t)
+	u := h.signIn("nathan-sub", "Nathan")
+	f := h.claimedFrame(u, "Den")
+
+	st := h.state(f, -1)
+	require.NotEmpty(t, st.GuestURL, "a claimed frame gets a guest link")
+	token := st.GuestURL[strings.LastIndex(st.GuestURL, "/")+1:]
+
+	page := h.do("GET", "/g/"+token, "", nil)
+	require.Equal(t, http.StatusOK, page.status)
+	assert.Contains(t, string(page.body), "Add a photo to Den")
+	assert.Equal(t, http.StatusNotFound, h.do("GET", "/g/nope", "", nil).status)
+
+	r := h.do("POST", "/g/"+token+"/photos", "", testJPEG(t, 48, 64),
+		"X-Guest-Name", "Ana", "X-Caption", "Hi%20Paw-Paw", "X-Fit", "whole")
+	require.Equal(t, http.StatusCreated, r.status, string(r.body))
+
+	// It's in the frame's guests album, which the frame now shows, and it's up next.
+	after := h.state(f, st.Rev)
+	require.Len(t, after.Playlist, 1)
+	assert.Equal(t, "whole", after.Playlist[0].Fit)
+	assert.Equal(t, "Hi Paw-Paw — Ana", *after.Playlist[0].Caption)
+	require.Len(t, after.Commands, 1)
+	assert.Equal(t, "show", after.Commands[0].Action)
+	var fr store.Frame
+	h.do("GET", "/api/frames/"+f.id, u.auth, nil).decode(t, &fr)
+	require.Len(t, fr.AlbumIDs, 1)
+
+	// A second guest photo reuses the album.
+	require.Equal(t, http.StatusCreated, h.do("POST", "/g/"+token+"/photos", "", testJPEG(t, 64, 48)).status)
+	h.do("GET", "/api/frames/"+f.id, u.auth, nil).decode(t, &fr)
+	assert.Len(t, fr.AlbumIDs, 1)
+
+	// The code changes daily; yesterday's keeps working one more day, then stops.
+	h.clock.Advance(25 * time.Hour)
+	next := h.state(f, -1).GuestURL
+	assert.NotEqual(t, st.GuestURL, next)
+	assert.Equal(t, http.StatusOK, h.do("GET", "/g/"+token, "", nil).status)
+	h.clock.Advance(24 * time.Hour)
+	assert.Equal(t, http.StatusNotFound, h.do("GET", "/g/"+token, "", nil).status)
+
+	// Turning guest photos off kills the link and the frame's QR code.
+	require.Equal(t, http.StatusOK, h.do("PATCH", "/api/frames/"+f.id, u.auth, map[string]any{"guestUploads": false}).status)
+	assert.Empty(t, h.state(f, -1).GuestURL)
+	nextToken := next[strings.LastIndex(next, "/")+1:]
+	assert.Equal(t, http.StatusNotFound, h.do("POST", "/g/"+nextToken+"/photos", "", testJPEG(t, 64, 48)).status)
+}
+
+func TestHideAndIntervalFromFrame(t *testing.T) {
+	h := newHarness(t)
+	u := h.signIn("nathan-sub", "Nathan")
+	f := h.claimedFrame(u, "Den")
+	a := h.album(u, "Trips", "upload", "")
+	p1, _ := h.upload(u, a.ID, testJPEG(t, 64, 48))
+	h.upload(u, a.ID, testJPEG(t, 48, 64))
+	require.Equal(t, http.StatusOK, h.do("PATCH", "/api/frames/"+f.id, u.auth, map[string]any{"albumIds": []string{a.ID}}).status)
+	require.Len(t, h.state(f, -1).Playlist, 2)
+
+	require.Equal(t, http.StatusNoContent, h.do("POST", "/frame/v1/photos/"+p1.ID+"/hide", f.auth(), nil).status)
+	st := h.state(f, -1)
+	require.Len(t, st.Playlist, 1)
+	assert.NotEqual(t, p1.ID, st.Playlist[0].PhotoID)
+	var fr store.Frame
+	h.do("GET", "/api/frames/"+f.id, u.auth, nil).decode(t, &fr)
+	assert.Equal(t, 1, fr.HiddenCount)
+	assert.Equal(t, http.StatusNotFound, h.do("POST", "/frame/v1/photos/nope/hide", f.auth(), nil).status)
+
+	require.Equal(t, http.StatusNoContent, h.do("DELETE", "/api/frames/"+f.id+"/hidden", u.auth, nil).status)
+	assert.Len(t, h.state(f, -1).Playlist, 2)
+
+	require.Equal(t, http.StatusNoContent, h.do("PATCH", "/frame/v1/settings", f.auth(), map[string]any{"intervalSeconds": 300}).status)
+	assert.Equal(t, 300, h.state(f, -1).IntervalSeconds)
+	assert.Equal(t, http.StatusBadRequest, h.do("PATCH", "/frame/v1/settings", f.auth(), map[string]any{"intervalSeconds": 3}).status)
+}

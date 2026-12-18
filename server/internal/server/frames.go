@@ -163,7 +163,7 @@ func (s *Server) updateFrame(w http.ResponseWriter, r *http.Request, sess sessio
 		p.AlbumIDs = &ids
 	}
 
-	for name, dst := range map[string]**bool{"showCaptions": &p.ShowCaptions, "showLocation": &p.ShowLocation} {
+	for name, dst := range map[string]**bool{"showCaptions": &p.ShowCaptions, "showLocation": &p.ShowLocation, "guestUploads": &p.GuestUploads} {
 		if raw, ok := body[name]; ok {
 			var v bool
 			if json.Unmarshal(raw, &v) != nil {

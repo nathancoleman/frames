@@ -83,6 +83,11 @@ CREATE TABLE IF NOT EXISTS frames (
 	last_seen_at     INTEGER,
 	current_photo_id TEXT NOT NULL DEFAULT '',
 	standing         TEXT NOT NULL DEFAULT '',
+	guest_uploads    INTEGER NOT NULL DEFAULT 1,
+	guest_token      TEXT NOT NULL DEFAULT '',
+	guest_prev_token TEXT NOT NULL DEFAULT '',
+	guest_token_at   INTEGER NOT NULL DEFAULT 0,
+	guest_album_id   TEXT NOT NULL DEFAULT '',
 	position         INTEGER NOT NULL DEFAULT 0,
 	rev              INTEGER NOT NULL DEFAULT 1,
 	created_at       INTEGER NOT NULL
@@ -109,6 +114,13 @@ CREATE TABLE IF NOT EXISTS frame_albums (
 	PRIMARY KEY (frame_id, album_id)
 );
 CREATE INDEX IF NOT EXISTS frame_albums_album ON frame_albums(album_id);
+
+-- Photos someone hid on one frame from its screen; the frame skips them.
+CREATE TABLE IF NOT EXISTS frame_hidden (
+	frame_id TEXT NOT NULL REFERENCES frames(id) ON DELETE CASCADE,
+	photo_id TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+	PRIMARY KEY (frame_id, photo_id)
+);
 
 -- position is the album order. sort_at is taken_at, or added_at for photos
 -- without one; it places new photos in shared albums.
@@ -305,6 +317,11 @@ func addColumns(ctx context.Context, db *sql.DB) error {
 	for _, c := range []struct{ table, column, def string }{
 		{"frames", "standing", "TEXT NOT NULL DEFAULT ''"},
 		{"photos", "fit", "TEXT NOT NULL DEFAULT 'auto'"},
+		{"frames", "guest_uploads", "INTEGER NOT NULL DEFAULT 1"},
+		{"frames", "guest_token", "TEXT NOT NULL DEFAULT ''"},
+		{"frames", "guest_prev_token", "TEXT NOT NULL DEFAULT ''"},
+		{"frames", "guest_token_at", "INTEGER NOT NULL DEFAULT 0"},
+		{"frames", "guest_album_id", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		var n int
 		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {

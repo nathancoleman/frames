@@ -30,7 +30,7 @@ exist otherwise. `GET /up` is the health check.
 ### Frames
 
 `Frame = {id, name, orientation, intervalSeconds, nightOff, awake, online, lastSeenAt,
-albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation, standing?}`
+albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation, standing?, guestUploads, hiddenCount}`
 
 - `showCaptions`, `showLocation`: booleans, default `true`. Settable with PATCH.
 
@@ -44,9 +44,10 @@ albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation, s
 | PUT | `/api/frames/order` | `{ids: [frameId...]}`: every frame, in the new order | `204`; `400` if the ids aren't exactly the household's frames |
 | GET | `/api/frames/{id}` | | `Frame` |
 | POST | `/api/frames/claim` | `{frameId, claimKey, name, orientation?}`. Without `orientation`, a new frame gets `auto` if it has a motion sensor, else `landscape`; a frame the household already has keeps its own | `201 Frame`; `404` frame hasn't checked in yet (retry); `401` wrong key; `409` claimed by another household; `429` after 5 wrong keys for that frame in an hour |
-| PATCH | `/api/frames/{id}` | any of `name, orientation, intervalSeconds (10–86400), nightOff, albumIds, showCaptions, showLocation` | `Frame` |
+| PATCH | `/api/frames/{id}` | any of `name, orientation, intervalSeconds (10–86400), nightOff, albumIds, showCaptions, showLocation, guestUploads` | `Frame` |
 | DELETE | `/api/frames/{id}` | | `204`; the frame forgets its photos and shows its setup screen |
 | POST | `/api/frames/{id}/commands` | `{action: next\|previous\|show\|sleep\|wake, photoId?}` | `202` |
+| DELETE | `/api/frames/{id}/hidden` | | `204`; shows again every photo hidden from the frame's screen (`hiddenCount` goes to 0) |
 | GET | `/api/frames/{id}/events?limit=20` | | `{events: [{kind, at, detail, photoId?}]}` newest first; also the server's own `online`/`offline` events |
 
 ### Albums and photos
@@ -91,9 +92,11 @@ means the frame should say `hello` again. `Authorization: Frame <frameId>.<secre
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
 | POST | `/frame/v1/hello` | `{frameId, secret, claimKeyHash (sha256 hex of claimKey), model, screen: {width, height}, version, hasMotionSensor}` | `{claimed}`. First contact registers the frame; later ones must send the same secret (`401` otherwise) |
-| GET | `/frame/v1/state?rev=N` | | Long poll, up to 45 s: answers as soon as the state's `rev` > N, else with the same state. `{rev, claimed, name, orientation, intervalSeconds, nightOff, awake, showCaptions, showLocation, playlist: [{photoId, albumId, caption, location, captionPosition, width, height, fit}] (albums in the household's order, each album's photos in album order), commands: [{id, action, photoId}]}` |
+| GET | `/frame/v1/state?rev=N` | | Long poll, up to 45 s: answers as soon as the state's `rev` > N, else with the same state. `{rev, claimed, name, orientation, intervalSeconds, nightOff, awake, showCaptions, showLocation, playlist: [{photoId, albumId, caption, location, captionPosition, width, height, fit}] (albums in the household's order, each album's photos in album order), commands: [{id, action, photoId}], guestUrl?}`. `guestUrl` is the page the frame's QR code opens so anyone at the frame can add a photo; absent when `guestUploads` is off |
 | POST | `/frame/v1/commands/{id}/done` | | `204` |
 | GET | `/frame/v1/photos/{photoId}?w=&h=&fit=fill` | | JPEG cropped to fill exactly w×h (16–2048 each); `fit=contain` scales to fit; without `w` and `h`, the `large` size. A photo's `fit` decides: `cover` fills the screen, `whole` shows all of it over a blurred copy of itself, `auto` fills when the photo's shape is within 1.34× of the screen's (from the playlist's `width`/`height`) and shows it whole otherwise |
+| PATCH | `/frame/v1/settings` | `{intervalSeconds}` (10–86400), changed on the frame's own screen | `204` |
+| POST | `/frame/v1/photos/{photoId}/hide` | | `204`; the frame stops showing that photo (bumps `rev`) |
 | POST | `/frame/v1/events` | `{events: [{kind, at, detail?, photoId?}]}` | `204` |
 
 Event `kind`: `touched` (detail: `previous`/`next`/`tap`/`wake`), `moved`, `turned` (detail: `landscape`/`portrait`, sent when the way the photos show changes; sets the frame's `standing`), `showing` (photoId),
@@ -122,3 +125,18 @@ header `X-Claim-Key: <claimKey>`:
 After `POST /setup/v1/wifi` the app leaves the hotspot and polls `POST /api/frames/claim` (404 =
 not online yet) for up to 90 s. If the frame never shows up, the app rejoins the hotspot and reads
 `/setup/v1/status` for the error.
+
+## 4. Guests
+
+Anyone at a frame can add a photo by scanning the QR code on its controls, no app or account needed.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/g/{token}` | | The web page: pick a photo, add a name and caption, choose **Cover the screen** or **Whole photo**. It resizes the photo in the browser (HEIC becomes JPEG) |
+| POST | `/g/{token}/photos` | JPEG bytes; `X-Guest-Name`, `X-Caption` (percent-encoded), `X-Fit` (`cover`/`whole`/`auto`) | `201`; `404` wrong or expired code, or guests turned off; `429` after 30 photos in an hour for that frame |
+
+The token changes every 24 hours and the previous one keeps working for one more day, so a photo of
+the code stops working after at most two days. A guest photo goes in the frame's own guests album
+(`<frame name> guests`, made and added to the frame the first time), its caption reads
+"`<caption> — <name>`" or "From `<name>`", the frame shows it next, and the household gets a push.
+Turn it off per frame with `guestUploads: false`.

@@ -33,6 +33,8 @@ func pushText(name, kind, detail string) (title, body string) {
 		return name + " was picked up", "Someone moved it."
 	case "offline":
 		return name + " is offline", "It hasn't checked in for 5 minutes."
+	case "guest":
+		return "New photo on " + name, detail + " added a photo. It's showing now."
 	}
 	return name, ""
 }

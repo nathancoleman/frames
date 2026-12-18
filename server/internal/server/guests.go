@@ -1,0 +1,189 @@
+package server
+
+import (
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"errors"
+	"html/template"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"strings"
+
+	"github.com/nathancoleman/frames/server/internal/photos"
+	"github.com/nathancoleman/frames/server/internal/store"
+)
+
+// GuestUploadsPerHour caps how many photos one frame's QR code takes in an hour.
+const GuestUploadsPerHour = 30
+
+//go:embed guest.html
+var guestHTML string
+
+var guestPage = template.Must(template.New("guest").Parse(guestHTML))
+
+// publicURL is the scheme and host people reach this server at, for links on a frame's screen.
+func publicURL(r *http.Request) string {
+	scheme := "https"
+	if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
+		scheme = p
+	} else if r.TLS == nil && (strings.HasPrefix(r.Host, "localhost") || strings.HasPrefix(r.Host, "127.") || strings.HasPrefix(r.Host, "[::1]")) {
+		scheme = "http"
+	}
+	return scheme + "://" + r.Host
+}
+
+// guestPageView serves the page a frame's QR code opens: pick a photo, say who it's from, and
+// choose how the frame shows it.
+func (s *Server) guestPageView(w http.ResponseWriter, r *http.Request) {
+	f, err := s.store.GuestFrame(r.Context(), r.PathValue("token"))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+	data := struct {
+		OK       bool
+		Name     string
+		Portrait bool
+	}{}
+	if err == nil {
+		data.OK, data.Name = true, f.Name
+		data.Portrait = f.Standing == "portrait" || (f.Standing == "" && f.Orientation == "portrait")
+	} else if !errors.Is(err, store.ErrNotFound) {
+		fail(w, err)
+		return
+	} else {
+		w.WriteHeader(http.StatusNotFound)
+	}
+	if err := guestPage.Execute(w, data); err != nil {
+		log.Printf("guest page: %v", err)
+	}
+}
+
+// guestUpload takes a photo from the guest page: a JPEG body, with X-Guest-Name, X-Caption and
+// X-Fit. It goes in the frame's guests album and shows on the frame next.
+func (s *Server) guestUpload(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	f, err := s.store.GuestFrame(ctx, r.PathValue("token"))
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "this code has expired; scan the one on the frame again")
+			return
+		}
+		fail(w, err)
+		return
+	}
+	now := s.cfg.Now()
+	if s.guestUploads.recent(f.ID, now) >= GuestUploadsPerHour {
+		writeError(w, http.StatusTooManyRequests, "this frame has had a lot of photos lately; try again in an hour")
+		return
+	}
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "image/jpeg" {
+		writeError(w, http.StatusUnsupportedMediaType, "send the photo as Content-Type: image/jpeg")
+		return
+	}
+	who, ok1 := headerText(r, "X-Guest-Name", 40)
+	caption, ok2 := headerText(r, "X-Caption", maxCaption)
+	if !ok1 || !ok2 {
+		writeError(w, http.StatusBadRequest, "the name or caption is too long")
+		return
+	}
+	fit := r.Header.Get("X-Fit")
+	if fit == "" {
+		fit = store.DefaultFit
+	}
+	if !store.Fits[fit] {
+		writeError(w, http.StatusBadRequest, fitError)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, photos.MaxUpload))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "photos can be at most 20 MB")
+		return
+	}
+	width, height, err := photos.Inspect(data)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "that photo couldn't be read")
+		return
+	}
+	s.guestUploads.add(f.ID, now)
+
+	albumID, err := s.store.GuestAlbum(ctx, f)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	text := caption
+	switch {
+	case who != "" && caption != "":
+		text = caption + " — " + who
+	case who != "":
+		text = "From " + who
+	}
+	sum := sha256.Sum256(data)
+	p := store.Photo{
+		ID: store.NewID(), AlbumID: albumID, Width: width, Height: height, HouseholdID: f.HouseholdID,
+		SHA256: hex.EncodeToString(sum[:]), Caption: nullable(text), Fit: fit,
+	}
+	if err := s.photos.Save(p.ID, data); err != nil {
+		fail(w, err)
+		return
+	}
+	saved, created, err := s.store.AddPhoto(ctx, p)
+	if err != nil || !created {
+		s.removeFiles([]string{p.ID})
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if _, err := s.store.QueueCommand(ctx, f.HouseholdID, f.ID, "show", saved.ID); err != nil {
+		fail(w, err)
+		return
+	}
+	detail := who
+	if detail == "" {
+		detail = "Someone"
+	}
+	s.push(f, "guest", detail)
+	writeJSON(w, http.StatusCreated, map[string]string{"frame": f.Name})
+}
+
+// frameSettings lets a frame change its own interval from its screen.
+func (s *Server) frameSettings(w http.ResponseWriter, r *http.Request, frameID string) {
+	var body struct {
+		IntervalSeconds int `json:"intervalSeconds"`
+	}
+	if !readJSON(w, r, maxJSON, &body) {
+		return
+	}
+	if body.IntervalSeconds < 10 || body.IntervalSeconds > 86400 {
+		writeError(w, http.StatusBadRequest, "intervalSeconds must be 10 to 86400")
+		return
+	}
+	if _, err := s.store.SetIntervalFromFrame(r.Context(), frameID, body.IntervalSeconds); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// frameHide stops the frame showing a photo, at the request of someone at the frame.
+func (s *Server) frameHide(w http.ResponseWriter, r *http.Request, frameID string) {
+	if err := s.store.HidePhoto(r.Context(), frameID, r.PathValue("id")); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// unhidePhotos shows every photo hidden on a frame again.
+func (s *Server) unhidePhotos(w http.ResponseWriter, r *http.Request, sess session) {
+	if err := s.store.UnhidePhotos(r.Context(), sess.HouseholdID, r.PathValue("id")); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
