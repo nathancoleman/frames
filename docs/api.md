@@ -60,7 +60,7 @@ lastSyncedBy}`. A `shared` album mirrors an iCloud shared album on someone's iPh
 
 - `caption`: text shown on the frame, up to 200 characters, or `null`.
 - `location`: a place name such as "Pismo Beach, California", or `null`. The phone works it out from the photo's GPS before upload (reverse geocoding). Coordinates never leave the phone, and the uploaded JPEG has no metadata.
-- `captionPosition`: where the caption and location sit on the frame: `topLeft`, `topCenter`, `topRight`, `bottomLeft` (default), `bottomCenter` or `bottomRight`. It is relative to the screen as hung, so it holds in portrait and landscape.
+- `captionPosition`: where the caption and location sit on the frame: `topLeft`, `topCenter`, `topRight`, `bottomLeft` (default), `bottomCenter` or `bottomRight`. It is relative to the screen as it stands, so it holds in portrait and landscape.
 - `fit`: `auto` (default), `cover` or `whole`. How frames show the photo: cover the screen, show the whole photo, or choose by its shape. Set with `X-Fit` on upload or `PATCH /api/photos/{id}`.
 
 | Method | Path | Body | Returns |

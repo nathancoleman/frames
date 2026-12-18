@@ -471,7 +471,7 @@ func TestControlsPortrait(t *testing.T) {
 	for _, e := range evs {
 		got = append(got, e.Detail)
 	}
-	if strings.Join(got, ",") != "tap,previous,next,pause,every:300" {
+	if strings.Join(got, ",") != "tap,previous,next,,pause,every:300" { // "" is the paused event
 		t.Fatalf("events %v", got)
 	}
 }

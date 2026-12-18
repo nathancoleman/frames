@@ -214,3 +214,23 @@ func (s *Server) framePhotoFit(w http.ResponseWriter, r *http.Request, frameID s
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// hidePhoto stops a household frame showing one photo, from the app.
+func (s *Server) hidePhoto(w http.ResponseWriter, r *http.Request, sess session) {
+	var body struct {
+		PhotoID string `json:"photoId"`
+	}
+	if !readJSON(w, r, maxJSON, &body) {
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := s.store.Frame(r.Context(), sess.HouseholdID, id); err != nil {
+		fail(w, err)
+		return
+	}
+	if err := s.store.HidePhoto(r.Context(), id, body.PhotoID); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

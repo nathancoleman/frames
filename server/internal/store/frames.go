@@ -59,6 +59,8 @@ type Frame struct {
 	GuestUploads bool `json:"guestUploads"`
 	// HiddenCount is how many photos were hidden from this frame's screen.
 	HiddenCount int `json:"hiddenCount"`
+	// Paused is the frame holding on its current photo (from its controls or the app).
+	Paused bool `json:"paused"`
 
 	HouseholdID string `json:"-"`
 	Rev         int64  `json:"-"`
@@ -133,7 +135,7 @@ type FramePatch struct {
 const frameSelect = `SELECT f.id, f.name, f.orientation, f.interval_seconds, f.night_start, f.night_end,
 	f.awake, f.online, f.last_seen_at, f.model, f.screen_width, f.screen_height, f.has_motion,
 	f.show_captions, f.show_location, COALESCE(f.household_id, ''), f.rev, f.current_photo_id, COALESCE(p.album_id, ''),
-	f.standing, f.guest_uploads, (SELECT COUNT(*) FROM frame_hidden h WHERE h.frame_id = f.id)
+	f.standing, f.guest_uploads, (SELECT COUNT(*) FROM frame_hidden h WHERE h.frame_id = f.id), f.paused
 	FROM frames f LEFT JOIN photos p ON p.id = f.current_photo_id AND p.household_id = f.household_id `
 
 func scanFrame(row interface{ Scan(...any) error }) (Frame, error) {
@@ -142,7 +144,7 @@ func scanFrame(row interface{ Scan(...any) error }) (Frame, error) {
 	var lastSeen sql.NullInt64
 	err := row.Scan(&f.ID, &f.Name, &f.Orientation, &f.IntervalSeconds, &nightStart, &nightEnd,
 		&f.Awake, &f.Online, &lastSeen, &f.Model, &f.Screen.Width, &f.Screen.Height, &f.HasMotionSensor,
-		&f.ShowCaptions, &f.ShowLocation, &f.HouseholdID, &f.Rev, &currentPhoto, &currentAlbum, &f.Standing, &f.GuestUploads, &f.HiddenCount)
+		&f.ShowCaptions, &f.ShowLocation, &f.HouseholdID, &f.Rev, &currentPhoto, &currentAlbum, &f.Standing, &f.GuestUploads, &f.HiddenCount, &f.Paused)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, ErrNotFound
 	}
@@ -669,6 +671,10 @@ func (s *Store) AddEvents(ctx context.Context, frameID string, events []Event) e
 				if _, err := tx.ExecContext(ctx, `UPDATE frames SET current_photo_id = ? WHERE id = ? AND EXISTS (
 					SELECT 1 FROM photos WHERE id = ? AND household_id = ?)`,
 					e.PhotoID, frameID, e.PhotoID, householdID.String); err != nil {
+					return err
+				}
+			case "paused", "resumed":
+				if _, err := tx.ExecContext(ctx, `UPDATE frames SET paused = ? WHERE id = ?`, e.Kind == "paused", frameID); err != nil {
 					return err
 				}
 			case "turned":

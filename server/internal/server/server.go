@@ -117,6 +117,7 @@ func New(st *store.Store, ph *photos.Store, cfg Config) *Server {
 	mux.HandleFunc("POST /api/frames/{id}/commands", s.user(s.sendCommand))
 	mux.HandleFunc("GET /api/frames/{id}/events", s.user(s.listEvents))
 	mux.HandleFunc("DELETE /api/frames/{id}/hidden", s.user(s.unhidePhotos))
+	mux.HandleFunc("POST /api/frames/{id}/hidden", s.user(s.hidePhoto))
 
 	mux.HandleFunc("GET /api/albums", s.user(s.listAlbums))
 	mux.HandleFunc("POST /api/albums", s.user(s.createAlbum))

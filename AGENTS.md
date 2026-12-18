@@ -7,7 +7,7 @@ the hardware lessons that the code alone won't tell you.
 
 - `docs/api.md` is the contract between the iOS app, the server and the agent. Change it first,
   then the parts that implement it.
-- Frames can stand on tables or hang on walls. Never write "on the wall" in UI or docs.
+- Frames can stand on tables or hang on walls. Never write "on the wall" or "hung" in UI or docs.
 - Tests: see the README's Tests section (`server`, `agent`, and the iOS `Frames` scheme; run
   `xcodegen` after adding iOS files).
 - Deploy the server with `server/bin/deploy`. Install the agent on a frame with

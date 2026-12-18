@@ -495,13 +495,14 @@ func (a *Agent) runCommand(c api.Command) {
 	}
 	a.executed[c.ID] = true
 	now := time.Now()
-	wasAwake := a.show.Awake()
+	wasAwake, wasPaused := a.show.Awake(), a.show.Paused()
 	if err := a.show.Command(c.Action, c.PhotoID, now); err != nil {
 		a.logf("command %s %s: %v", c.Action, c.PhotoID, err)
 	} else {
 		a.logf("command %s %s", c.Action, c.PhotoID)
 	}
 	a.awakeChanged(wasAwake)
+	a.pausedChanged(wasPaused)
 	id := c.ID
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -522,6 +523,18 @@ func (a *Agent) awakeChanged(was bool) {
 	kind := "slept"
 	if a.show.Awake() {
 		kind = "woke"
+	}
+	a.cfg.Events.Add(events.New(kind, "", "", time.Now()))
+}
+
+// pausedChanged tells the server the slideshow was paused or resumed, so the app shows it.
+func (a *Agent) pausedChanged(was bool) {
+	if a.show.Paused() == was {
+		return
+	}
+	kind := "resumed"
+	if a.show.Paused() {
+		kind = "paused"
 	}
 	a.cfg.Events.Add(events.New(kind, "", "", time.Now()))
 }
@@ -666,12 +679,16 @@ func (a *Agent) onControl(action string, now time.Time) {
 		a.show.Command(action, "", now)
 		touched(action)
 	case action == "pause" || action == "play":
+		was := a.show.Paused()
 		a.show.SetPaused(action == "pause", now)
+		a.pausedChanged(was)
 		a.say(map[string]string{"pause": "Staying on this photo", "play": "Back to the slideshow"}[action], now)
 		touched(action)
 	case action == "sleep":
 		a.controlsUntil = time.Time{}
+		was := a.show.Paused()
 		a.show.SetPaused(false, now)
+		a.pausedChanged(was)
 		touched("sleep")
 		a.sleep()
 	case action == "hide":

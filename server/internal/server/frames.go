@@ -205,10 +205,10 @@ func (s *Server) sendCommand(w http.ResponseWriter, r *http.Request, sess sessio
 			writeError(w, http.StatusBadRequest, "show needs a photoId")
 			return
 		}
-	case "next", "previous", "sleep", "wake":
+	case "next", "previous", "sleep", "wake", "pause", "play":
 		body.PhotoID = ""
 	default:
-		writeError(w, http.StatusBadRequest, "action must be next, previous, show, sleep or wake")
+		writeError(w, http.StatusBadRequest, "action must be next, previous, show, sleep, wake, pause or play")
 		return
 	}
 

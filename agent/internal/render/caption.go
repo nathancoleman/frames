@@ -16,7 +16,7 @@ import (
 )
 
 // Caption is the text drawn over a photo. Position is one of topLeft, topCenter, topRight,
-// bottomLeft (the default), bottomCenter, bottomRight, relative to the screen as hung.
+// bottomLeft (the default), bottomCenter, bottomRight, relative to the screen as it stands.
 type Caption struct {
 	Text     string
 	Location string
@@ -211,7 +211,7 @@ func (l CaptionLayout) lineX(lw int) int {
 	return l.Block.Min.X
 }
 
-// DrawCaption draws c over img (the photo at its logical, as-hung size), in place.
+// DrawCaption draws c over img (the photo at its logical size, the way the frame stands), in place.
 func DrawCaption(img *image.RGBA, c Caption) {
 	if c.Empty() {
 		return

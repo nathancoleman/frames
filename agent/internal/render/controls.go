@@ -12,7 +12,7 @@ import (
 var Intervals = []struct {
 	Seconds int
 	Label   string
-}{{10, "10 s"}, {60, "1 min"}, {300, "5 min"}, {900, "15 min"}, {3600, "1 hr"}}
+}{{30, "30 s"}, {60, "1 min"}, {300, "5 min"}, {900, "15 min"}, {3600, "1 hr"}} // same as the app
 
 // ControlsState is what the controls show.
 type ControlsState struct {

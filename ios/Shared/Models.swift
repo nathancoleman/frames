@@ -104,6 +104,8 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
     var guestUploads: Bool
     /// Photos someone hid from this frame's screen.
     var hiddenCount: Int
+    /// Holding on the current photo, from its touch controls or the app.
+    var paused: Bool = false
 
     init(id: String, name: String, orientation: Orientation = .landscape, intervalSeconds: Int = 60,
          nightOff: NightOff? = nil, awake: Bool = true, online: Bool = true, lastSeenAt: Date? = nil,
@@ -149,6 +151,7 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
         showLocation = try c.decodeIfPresent(Bool.self, forKey: .showLocation) ?? true
         guestUploads = try c.decodeIfPresent(Bool.self, forKey: .guestUploads) ?? true
         hiddenCount = try c.decodeIfPresent(Int.self, forKey: .hiddenCount) ?? 0
+        paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
     }
 
     enum Status: Hashable, Sendable {
@@ -222,7 +225,7 @@ struct ClaimRequest: Codable, Hashable, Sendable {
 }
 
 enum FrameAction: String, Codable, Sendable {
-    case next, previous, show, sleep, wake
+    case next, previous, show, sleep, wake, pause, play
 }
 
 struct FrameEvent: Codable, Hashable, Sendable {
@@ -294,7 +297,7 @@ struct NewAlbum: Codable, Hashable, Sendable {
     var sourceId: String?
 }
 
-/// Where a caption sits on the frame, relative to the screen as hung.
+/// Where a caption sits on the frame, relative to the screen as it stands.
 /// How a frame shows a photo: covering the screen, the whole photo, or chosen by its shape.
 enum PhotoFit: String, Codable, CaseIterable, Hashable, Sendable {
     case auto, cover, whole

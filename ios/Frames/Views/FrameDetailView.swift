@@ -16,7 +16,8 @@ struct FrameDetailView: View {
     @State private var viewing: PhotoSelection?
     @State private var editingCaption: CaptionTarget?
 
-    static let intervals = [30, 60, 300, 3600]
+    /// The same choices as the frame's touch controls.
+    static let intervals = [30, 60, 300, 900, 3600]
 
     var body: some View {
         if let frame = model.frame(frameId) {
@@ -154,8 +155,13 @@ struct FrameDetailView: View {
     }
 
     private func controls(_ frame: Frame) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             glassButton("Previous photo", symbol: "backward.fill") { step(frame, forward: false) }
+            glassButton(frame.paused ? "Resume slideshow" : "Pause on this photo",
+                        symbol: frame.paused ? "play.fill" : "pause.fill") {
+                commands += 1
+                Task { await model.setPaused(frame.id, !frame.paused) }
+            }
             Button {
                 commands += 1
                 Task { await model.command(frame.id, frame.awake ? .sleep : .wake) }
@@ -163,11 +169,24 @@ struct FrameDetailView: View {
                 Label(frame.awake ? "Sleep" : "Wake", systemImage: frame.awake ? "moon.fill" : "sun.max.fill")
                     .font(.body.weight(.semibold))
                     .contentTransition(.symbolEffect(.replace))
-                    .padding(.horizontal, 20)
-                    .frame(minWidth: 112, minHeight: 50)
+                    .padding(.horizontal, 16)
+                    .frame(minWidth: 96, minHeight: 50)
                     .glass(in: Capsule())
             }
             glassButton("Next photo", symbol: "forward.fill") { step(frame, forward: true) }
+            Menu {
+                Button("Hide this photo", systemImage: "eye.slash") {
+                    commands += 1
+                    Task { await model.hideCurrent(frame.id) }
+                }
+                .disabled(frame.current == nil)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.title3)
+                    .frame(width: 50, height: 50)
+                    .glass(in: Circle())
+            }
+            .accessibilityLabel("More")
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -264,7 +283,7 @@ struct FrameDetailView: View {
             SectionHeading("Display")
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Hung").font(.subheadline).foregroundStyle(Theme.secondary)
+                    Text("Orientation").font(.subheadline).foregroundStyle(Theme.secondary)
                     ChoiceControl(
                         options: frame.hasMotionSensor || frame.orientation == .auto ? Orientation.allCases : [.landscape, .portrait],
                         selection: Binding(get: { frame.orientation }, set: { value in

@@ -227,7 +227,7 @@ struct ChoiceControl<Value: Hashable>: View {
     }
 }
 
-/// A small outline of a frame hung one way, for the "Hung" choices.
+/// A small outline of a frame standing one way, for the orientation choices.
 struct OrientationGlyph: View {
     let orientation: Orientation
 

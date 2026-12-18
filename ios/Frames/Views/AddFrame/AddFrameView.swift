@@ -441,7 +441,7 @@ private struct NameStep: View {
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Hung").font(.subheadline).foregroundStyle(Theme.secondary)
+                Text("Orientation").font(.subheadline).foregroundStyle(Theme.secondary)
                 ChoiceControl(options: flow.frame?.hasMotionSensor == true ? Orientation.allCases : [.landscape, .portrait],
                               selection: $flow.orientation, label: \.label,
                               glyph: { AnyView(OrientationGlyph(orientation: $0)) })

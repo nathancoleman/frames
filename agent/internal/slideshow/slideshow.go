@@ -249,7 +249,7 @@ func (s *Slideshow) Sleep(now time.Time) bool {
 	return s.setAwake(false, now)
 }
 
-// Command runs next, previous, show, sleep or wake. Moving the slideshow also wakes it.
+// Command runs next, previous, show, sleep, wake, pause or play. Moving the slideshow also wakes it.
 func (s *Slideshow) Command(action, photoID string, now time.Time) error {
 	switch action {
 	case "next":
@@ -268,6 +268,9 @@ func (s *Slideshow) Command(action, photoID string, now time.Time) error {
 		return nil
 	case "wake":
 		s.Wake(now)
+		return nil
+	case "pause", "play":
+		s.SetPaused(action == "pause", now)
 		return nil
 	default:
 		return fmt.Errorf("unknown action %q", action)

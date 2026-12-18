@@ -189,6 +189,24 @@ final class AppModel {
         }
     }
 
+    /// Hides the photo a frame is showing and moves it on, as Hide this photo does on the frame.
+    func hideCurrent(_ frameId: String) async {
+        guard let photoId = frame(frameId)?.current?.photoId else { return }
+        do {
+            try await api.hidePhoto(frameId: frameId, photoId: photoId)
+            if let i = frames.firstIndex(where: { $0.id == frameId }) { frames[i].hiddenCount += 1 }
+            await step(frameId, forward: true)
+        } catch {
+            show(error)
+        }
+    }
+
+    /// Holds a frame on its current photo, or lets it move on.
+    func setPaused(_ frameId: String, _ paused: Bool) async {
+        if let i = frames.firstIndex(where: { $0.id == frameId }) { frames[i].paused = paused }
+        await command(frameId, paused ? .pause : .play)
+    }
+
     /// Brings back the photos someone hid from a frame's screen.
     func unhidePhotos(_ frameId: String) async {
         do {

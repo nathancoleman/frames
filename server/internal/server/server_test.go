@@ -1100,3 +1100,34 @@ func TestHideAndIntervalFromFrame(t *testing.T) {
 	assert.Equal(t, 300, h.state(f, -1).IntervalSeconds)
 	assert.Equal(t, http.StatusBadRequest, h.do("PATCH", "/frame/v1/settings", f.auth(), map[string]any{"intervalSeconds": 3}).status)
 }
+
+func TestPauseAndHideFromApp(t *testing.T) {
+	h := newHarness(t)
+	u := h.signIn("nathan-sub", "Nathan")
+	f := h.claimedFrame(u, "Den")
+	a := h.album(u, "Trips", "upload", "")
+	p, _ := h.upload(u, a.ID, testJPEG(t, 64, 48))
+	h.upload(u, a.ID, testJPEG(t, 48, 64))
+	require.Equal(t, http.StatusOK, h.do("PATCH", "/api/frames/"+f.id, u.auth, map[string]any{"albumIds": []string{a.ID}}).status)
+
+	require.Equal(t, http.StatusAccepted, h.do("POST", "/api/frames/"+f.id+"/commands", u.auth, map[string]any{"action": "pause"}).status)
+	assert.Equal(t, "pause", h.state(f, -1).Commands[0].Action)
+	paused := func() bool {
+		var fr store.Frame
+		h.do("GET", "/api/frames/"+f.id, u.auth, nil).decode(t, &fr)
+		return fr.Paused
+	}
+	event := func(kind string) {
+		require.Equal(t, http.StatusNoContent, h.do("POST", "/frame/v1/events", f.auth(), map[string]any{"events": []map[string]string{
+			{"kind": kind, "at": h.clock.Now().Format(time.RFC3339)}}}).status)
+	}
+	event("paused")
+	assert.True(t, paused())
+	event("resumed")
+	assert.False(t, paused())
+
+	require.Equal(t, http.StatusNoContent, h.do("POST", "/api/frames/"+f.id+"/hidden", u.auth, map[string]any{"photoId": p.ID}).status)
+	assert.Len(t, h.state(f, -1).Playlist, 1)
+	stranger := h.stranger()
+	assert.Equal(t, http.StatusNotFound, h.do("POST", "/api/frames/"+f.id+"/hidden", stranger.auth, map[string]any{"photoId": p.ID}).status)
+}
