@@ -47,7 +47,8 @@ type Gestures struct {
 }
 
 func NewGestures() *Gestures {
-	return &Gestures{TapTime: 600 * time.Millisecond, Slop: 30, HoldFor: 10 * time.Second}
+	// Taps on cheap panels last up to ~0.8 s (measured on the PF1007L), so allow a second.
+	return &Gestures{TapTime: time.Second, Slop: 30, HoldFor: 10 * time.Second}
 }
 
 func abs(v int) int {

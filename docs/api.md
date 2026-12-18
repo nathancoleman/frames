@@ -141,4 +141,5 @@ The token changes every 24 hours and the previous one keeps working for one more
 the code stops working after at most two days. A guest photo goes in the frame's own guests album
 (`<frame name> guests`, made and added to the frame the first time), its caption reads
 "`<caption> — <name>`" or "From `<name>`", the frame shows it next, and the household gets a push.
-Turn it off per frame with `guestUploads: false`.
+Turn it off per frame with `guestUploads: false`. Guest photos are ordinary photos in that album: they stay until someone in the
+household deletes them or the album, including after the frame is removed.

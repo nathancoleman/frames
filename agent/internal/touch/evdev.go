@@ -192,7 +192,9 @@ func (d *Decoder) Feed(e InputEvent) (RawContact, bool) {
 func (d *Decoder) endFrame(t time.Time) (RawContact, bool) {
 	c := RawContact{Time: t}
 	switch {
-	case d.protoA && !d.protoB:
+	// SYN_MT_REPORT only exists in protocol A. Some protocol A panels (the PF1007L's gslX680)
+	// also send a tracking ID but never -1 on lift, so a tracking ID alone doesn't make it B.
+	case d.protoA:
 		if len(d.points) > 0 {
 			c.Down, c.X, c.Y = true, d.points[0].x, d.points[0].y
 		}

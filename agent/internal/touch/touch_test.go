@@ -160,12 +160,12 @@ func TestTap(t *testing.T) {
 func TestNotATap(t *testing.T) {
 	g := NewGestures()
 	g.Feed(c(true, 100, 100, 0))
-	if _, ok := g.Feed(c(false, 0, 0, 700)); ok {
+	if _, ok := g.Feed(c(false, 0, 0, 1200)); ok {
 		t.Fatal("slow press counted as tap")
 	}
-	g.Feed(c(true, 100, 100, 1000))
-	g.Feed(c(true, 140, 100, 1100))
-	if _, ok := g.Feed(c(false, 0, 0, 1200)); ok {
+	g.Feed(c(true, 100, 100, 2000))
+	g.Feed(c(true, 140, 100, 2100))
+	if _, ok := g.Feed(c(false, 0, 0, 2200)); ok {
 		t.Fatal("swipe counted as tap")
 	}
 }
