@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install frame-agent on a rooted Android 6 frame over adb, and lock the frame down.
 #
-#   deploy/install.sh --board biuframe|pf1007l [--server URL] [--dry-run] [--remove-su]
+#   deploy/install.sh --board biuframe|pf1007l [--server URL] [--lan-adb] [--dry-run] [--remove-su]
 #
 # What it does, in order (each step says what it changes):
 #   1. checks: one adb device, root works, the board matches --board, the binary exists
@@ -34,6 +34,7 @@ BOARD=""
 SERVER="https://frames.nathancoleman.dev"
 DRY=0
 REMOVE_SU=0
+LAN_ADB=0
 ADB="${ADB:-adb}"
 
 usage() {
@@ -47,6 +48,7 @@ while [ $# -gt 0 ]; do
         --server) SERVER="$2"; shift 2 ;;
         --dry-run) DRY=1; shift ;;
         --remove-su) REMOVE_SU=1; shift ;;
+        --lan-adb) LAN_ADB=1; shift ;;
         -h|--help) usage ;;
         *) echo "unknown argument: $1" >&2; usage ;;
     esac
@@ -183,6 +185,7 @@ cat > "$conf" <<EOF
 # frame-agent settings, read by boot.sh and firewall.sh. Written by install.sh for $BOARD.
 AGENT_FLAGS="$FLAGS --server $SERVER --data $DEV_DIR"
 SERVER_IPS="$SERVER_IPS"
+LAN_ADB="$LAN_ADB"
 EOF
 sed 's/^/    | /' "$conf"
 run "$ADB" push "$conf" "$TMP_DIR/frames-agent.conf"

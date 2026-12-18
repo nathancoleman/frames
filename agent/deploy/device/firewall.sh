@@ -38,6 +38,14 @@ $IPT -A frames_in -p udp --sport 67 --dport 68 -j ACCEPT   # DHCP offers to our 
 $IPT -A frames_in -s $HOTSPOT -p tcp --dport 8080 -j ACCEPT  # setup API
 $IPT -A frames_in -p udp --dport 67 -j ACCEPT              # phones asking our DHCP server (from 0.0.0.0)
 $IPT -A frames_in -s $HOTSPOT -p udp --dport 53 -j ACCEPT  # our DNS responder
+# Opt-in (LAN_ADB=1 in frame-agent.conf): allow adb on 5555 from private ranges only, so you can
+# manage your own frames over Wi-Fi. Private sources aren't routable from the internet, so this
+# never exposes adb to the WAN. Left off by default for frames you might distribute.
+if [ "${LAN_ADB:-0}" = 1 ]; then
+    for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16; do
+        $IPT -A frames_in -p tcp --dport 5555 -s "$net" -j ACCEPT
+    done
+fi
 $IPT -A frames_in -j DROP
 
 # Nothing is forwarded: the hotspot is not a route to anywhere.
