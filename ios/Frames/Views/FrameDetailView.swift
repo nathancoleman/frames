@@ -325,6 +325,19 @@ struct FrameDetailView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
                 Divider().overlay(Theme.hairline)
+                Toggle(isOn: Binding(get: { frame.easyToSee }, set: { on in
+                    Task { await model.update(frame.id, FramePatch(easyToSee: on)) { $0.easyToSee = on } }
+                })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Easy to see").foregroundStyle(Theme.ink)
+                        Text("Bigger captions with more contrast, and bigger, simpler buttons on the frame. Timing and Cover or Whole stay here in the app.")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+                .tint(Theme.accent)
+                .sensoryFeedback(.selection, trigger: frame.easyToSee)
+                Divider().overlay(Theme.hairline)
                 Toggle(isOn: Binding(get: { frame.showCaptions }, set: { on in
                     Task { await model.update(frame.id, FramePatch(showCaptions: on)) { $0.showCaptions = on } }
                 })) {

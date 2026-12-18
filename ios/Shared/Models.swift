@@ -119,6 +119,8 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
     var hiddenCount: Int
     /// Holding on the current photo, from its touch controls or the app.
     var paused: Bool = false
+    /// Easy to see: bigger captions on a solid band, fewer and bigger controls on the frame.
+    var easyToSee: Bool = false
 
     init(id: String, name: String, orientation: Orientation = .landscape, intervalSeconds: Int = 60,
          nightOff: NightOff? = nil, awake: Bool = true, online: Bool = true, lastSeenAt: Date? = nil,
@@ -165,6 +167,7 @@ struct Frame: Codable, Identifiable, Hashable, Sendable {
         guestUploads = try c.decodeIfPresent(Bool.self, forKey: .guestUploads) ?? true
         hiddenCount = try c.decodeIfPresent(Int.self, forKey: .hiddenCount) ?? 0
         paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
+        easyToSee = try c.decodeIfPresent(Bool.self, forKey: .easyToSee) ?? false
     }
 
     enum Status: Hashable, Sendable {
@@ -198,10 +201,11 @@ struct FramePatch: Encodable, Equatable, Sendable {
     var showCaptions: Bool?
     var showLocation: Bool?
     var guestUploads: Bool?
+    var easyToSee: Bool?
 
     init(name: String? = nil, orientation: Orientation? = nil, intervalSeconds: Int? = nil,
          nightOff: NightOff?? = nil, albumIds: [String]? = nil, showCaptions: Bool? = nil, showLocation: Bool? = nil,
-         guestUploads: Bool? = nil) {
+         guestUploads: Bool? = nil, easyToSee: Bool? = nil) {
         self.name = name
         self.orientation = orientation
         self.intervalSeconds = intervalSeconds
@@ -210,9 +214,10 @@ struct FramePatch: Encodable, Equatable, Sendable {
         self.showCaptions = showCaptions
         self.showLocation = showLocation
         self.guestUploads = guestUploads
+        self.easyToSee = easyToSee
     }
 
-    enum CodingKeys: String, CodingKey { case name, orientation, intervalSeconds, nightOff, albumIds, showCaptions, showLocation, guestUploads }
+    enum CodingKeys: String, CodingKey { case name, orientation, intervalSeconds, nightOff, albumIds, showCaptions, showLocation, guestUploads, easyToSee }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -226,6 +231,7 @@ struct FramePatch: Encodable, Equatable, Sendable {
         try c.encodeIfPresent(showCaptions, forKey: .showCaptions)
         try c.encodeIfPresent(showLocation, forKey: .showLocation)
         try c.encodeIfPresent(guestUploads, forKey: .guestUploads)
+        try c.encodeIfPresent(easyToSee, forKey: .easyToSee)
     }
 }
 

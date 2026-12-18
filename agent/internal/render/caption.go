@@ -21,6 +21,8 @@ type Caption struct {
 	Text     string
 	Location string
 	Position string
+	// Large is Easy to see: half again as big, wider, on a solid band instead of a soft scrim.
+	Large bool
 }
 
 func (c Caption) Empty() bool {
@@ -39,6 +41,7 @@ const (
 // CaptionLayout is where a caption goes on a w×h screen. It is computed separately from
 // drawing so the placement can be tested.
 type CaptionLayout struct {
+	Large    bool
 	Lines    []string // caption lines after wrapping and truncation
 	Location string   // after truncation
 	Align    Align
@@ -129,9 +132,13 @@ func truncate(fc font.Face, s string, max int) string {
 func LayoutCaption(w, h int, c Caption) CaptionLayout {
 	fontOnce.Do(loadFonts)
 	s := float64(min(w, h)) / 800
-	l := CaptionLayout{}
+	l := CaptionLayout{Large: c.Large}
 	l.Top, l.Align = ParsePosition(c.Position)
 	maxW := int(float64(w) * maxWidthFrac)
+	if c.Large {
+		s *= 1.5
+		maxW = int(float64(w) * 0.86)
+	}
 	l.captionFace = face(medium, captionPx*s)
 	l.locationFace = face(regular, locationPx*s)
 	m := l.captionFace.Metrics()
@@ -192,6 +199,9 @@ func LayoutCaption(w, h int, c Caption) CaptionLayout {
 	}
 	l.Block = image.Rect(x, y, x+bw, y+bh)
 	sh := int(math.Round(float64(h) * scrimFrac))
+	if l.Large { // a solid band from the screen edge to just past the text
+		sh = bh + my + int(math.Round(20*s))
+	}
 	if l.Top {
 		l.Scrim = image.Rect(0, 0, w, sh)
 	} else {
@@ -257,6 +267,9 @@ func drawScrim(img *image.RGBA, l CaptionLayout) {
 			t = 1 - t
 		}
 		a := scrimMaxAlpha * t * t * (3 - 2*t) // smoothstep
+		if l.Large {
+			a = 0.78 // solid, for contrast
+		}
 		k := uint32((1 - a) * 256)
 		row := img.Pix[y*img.Stride+r.Min.X*4 : y*img.Stride+r.Max.X*4]
 		for i := 0; i < len(row); i += 4 {

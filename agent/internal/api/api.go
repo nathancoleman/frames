@@ -69,6 +69,7 @@ type State struct {
 	Awake           *bool     `json:"awake"`
 	ShowCaptions    *bool     `json:"showCaptions"` // nil (older server) means true
 	ShowLocation    *bool     `json:"showLocation"`
+	EasyToSee       bool      `json:"easyToSee"` // bigger captions, fewer and bigger controls
 	Playlist        []Item    `json:"playlist"`
 	Commands        []Command `json:"commands"`
 	GuestURL        string    `json:"guestUrl"` // the QR code on the controls for adding a photo

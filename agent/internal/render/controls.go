@@ -23,6 +23,8 @@ type ControlsState struct {
 	GuestCode       string // the same page as a code to type at SiteHost
 	SiteHost        string
 	Toast           string // a short confirmation over the controls
+	// Large is Easy to see: bigger buttons and no timing or fit choices (those stay in the app).
+	Large bool
 }
 
 // Control is one touchable part of the controls. Action is sleep, hide, previous, pause, play,
@@ -51,6 +53,9 @@ type controlsLayout struct {
 func layoutControls(w, h int, s ControlsState) controlsLayout {
 	c := NewCanvas(1, 1, Screen)
 	c.S = float64(min(w, h)) / 350
+	if s.Large {
+		c.S *= 1.3
+	}
 	l := controlsLayout{c: c, labels: map[string]string{}, circles: map[string]bool{}}
 	add := func(action, label string, r image.Rectangle) {
 		l.controls = append(l.controls, Control{action, r})
@@ -79,7 +84,8 @@ func layoutControls(w, h int, s ControlsState) controlsLayout {
 	}
 	if s.GuestURL != "" && !portrait {
 		cx = (w - cardW - m) / 2
-		l.qr = image.Rect(w-m-cardW, (h-cardH)/2, w-m, (h-cardH)/2+cardH)
+		top := max((h-cardH)/2, m+pillH+m) // below the top pills when the card is tall
+		l.qr = image.Rect(w-m-cardW, top, w-m, top+cardH)
 	}
 
 	// Previous, pause/play, next.
@@ -99,14 +105,21 @@ func layoutControls(w, h int, s ControlsState) controlsLayout {
 	segW, segH := c.px(270), c.px(30)
 	sy := cy + r + c.px(20)
 	seg := image.Rect(cx-segW/2, sy, cx+segW/2, sy+segH)
-	add("fit:cover", "Cover the screen", image.Rect(seg.Min.X, seg.Min.Y, seg.Min.X+segW/2, seg.Max.Y))
-	add("fit:whole", "Whole photo", image.Rect(seg.Min.X+segW/2, seg.Min.Y, seg.Max.X, seg.Max.Y))
+	if !s.Large {
+		add("fit:cover", "Cover the screen", image.Rect(seg.Min.X, seg.Min.Y, seg.Min.X+segW/2, seg.Max.Y))
+		add("fit:whole", "Whole photo", image.Rect(seg.Min.X+segW/2, seg.Min.Y, seg.Max.X, seg.Max.Y))
+	} else {
+		seg = image.Rect(cx, cy+r, cx, cy+r) // nothing under the buttons
+	}
 
 	if s.GuestURL != "" && portrait {
 		top := seg.Max.Y + c.px(28)
 		l.qr = image.Rect((w-cardW)/2, top, (w+cardW)/2, top+cardH)
 	}
 
+	if s.Large {
+		return l
+	}
 	// Timing chips along the bottom.
 	chipW, chipH, chipGap := c.px(58), c.px(30), c.px(6)
 	rowW := len(Intervals)*chipW + (len(Intervals)-1)*chipGap
@@ -141,16 +154,22 @@ func Controls(base *image.RGBA, s ControlsState) *image.RGBA {
 	w, h := base.Rect.Dx(), base.Rect.Dy()
 	l := layoutControls(w, h, s)
 	img := image.NewRGBA(base.Rect)
+	num := 2 // keep 2/5 of the photo's brightness; 1/5 in Easy to see, for contrast
+	if s.Large {
+		num = 1
+	}
 	for i := 0; i < len(base.Pix); i += 4 {
-		img.Pix[i] = uint8(int(base.Pix[i]) * 2 / 5)
-		img.Pix[i+1] = uint8(int(base.Pix[i+1]) * 2 / 5)
-		img.Pix[i+2] = uint8(int(base.Pix[i+2]) * 2 / 5)
+		img.Pix[i] = uint8(int(base.Pix[i]) * num / 5)
+		img.Pix[i+1] = uint8(int(base.Pix[i+1]) * num / 5)
+		img.Pix[i+2] = uint8(int(base.Pix[i+2]) * num / 5)
 		img.Pix[i+3] = 0xff
 	}
 	c := &Canvas{RGBA: img, S: l.c.S}
 
-	every := c.layout(Text{"Next photo every", regular, 13, Body}, w, 0)
-	c.drawBlock(every, l.every.X-every.width()/2, l.every.Y, every.width(), false)
+	if !s.Large {
+		every := c.layout(Text{"Next photo every", regular, 13, Body}, w, 0)
+		c.drawBlock(every, l.every.X-every.width()/2, l.every.Y, every.width(), false)
+	}
 
 	for _, ctl := range l.controls {
 		r := ctl.Rect

@@ -654,7 +654,7 @@ func (a *Agent) onGesture(g touch.Event) {
 	}
 	// A tap brings up the controls; a tap on one of them acts, anywhere else puts them away.
 	if a.controlsUntil.IsZero() {
-		a.controlsUntil = now.Add(ControlsOpenFor)
+		a.controlsUntil = now.Add(a.controlsOpenFor())
 		a.cfg.Events.Add(events.New("touched", "tap", "", now))
 		return
 	}
@@ -663,12 +663,23 @@ func (a *Agent) onGesture(g touch.Event) {
 		a.controlsUntil = time.Time{}
 		return
 	}
-	a.controlsUntil = now.Add(ControlsOpenFor)
+	a.controlsUntil = now.Add(a.controlsOpenFor())
 	a.onControl(ctl.Action, now)
 }
 
-// ControlsOpenFor is how long the touch controls stay up after the last touch.
+// ControlsOpenFor is how long the touch controls stay up after the last touch; twice that in
+// Easy to see, for people who take longer to find a button.
 const ControlsOpenFor = 15 * time.Second
+
+func (a *Agent) controlsOpenFor() time.Duration {
+	if a.easyToSee() {
+		return 2 * ControlsOpenFor
+	}
+	return ControlsOpenFor
+}
+
+// easyToSee is the frame's Easy to see setting: bigger captions, fewer and bigger controls.
+func (a *Agent) easyToSee() bool { return a.state != nil && a.state.EasyToSee }
 
 // onControl does what a button on the touch controls says.
 func (a *Agent) onControl(action string, now time.Time) {
@@ -747,7 +758,7 @@ func (a *Agent) background(what string, call func(context.Context) error) {
 
 // controlsState is what the touch controls show right now.
 func (a *Agent) controlsState(w, h int, now time.Time) render.ControlsState {
-	cs := render.ControlsState{Paused: a.show.Paused(), IntervalSeconds: int(a.show.Interval / time.Second), Fit: "cover"}
+	cs := render.ControlsState{Paused: a.show.Paused(), IntervalSeconds: int(a.show.Interval / time.Second), Fit: "cover", Large: a.easyToSee()}
 	if id := a.show.Current(); id != "" {
 		if _, fit := a.photoKey(id, w, h); fit == "contain" {
 			cs.Fit = "whole"
@@ -928,7 +939,7 @@ func (a *Agent) render() {
 		if !a.controlsUntil.IsZero() && draw != nil && (strings.HasPrefix(sig, "photo:") || sig == "empty") {
 			cs := a.controlsState(lw, lh, time.Now())
 			base := draw
-			sig += fmt.Sprintf("|controls:%v:%d:%s:%s:%s:%s", cs.Paused, cs.IntervalSeconds, cs.Fit, cs.GuestURL, cs.GuestCode, cs.Toast)
+			sig += fmt.Sprintf("|controls:%v:%d:%s:%s:%s:%s:%v", cs.Paused, cs.IntervalSeconds, cs.Fit, cs.GuestURL, cs.GuestCode, cs.Toast, cs.Large)
 			draw = func() *image.RGBA { return render.Controls(base(), cs) }
 		}
 	case a.prov.Mode == provision.Setup && a.prov.PhoneConnected:
@@ -1017,10 +1028,10 @@ func (a *Agent) slideshowScreen(w, h int) (string, func() *image.RGBA, bool) {
 	// edit (new rev) redraws without downloading again. The signature includes the caption so
 	// that an edit changes the screen.
 	text, loc, pos := a.state.CaptionFor(id)
-	capt := render.Caption{Text: text, Location: loc, Position: pos}
+	capt := render.Caption{Text: text, Location: loc, Position: pos, Large: a.easyToSee()}
 	sig := "photo:" + id
 	if !capt.Empty() {
-		sig += fmt.Sprintf("|%x", sha256.Sum256([]byte(text+"\x00"+loc+"\x00"+pos)))[:17]
+		sig += fmt.Sprintf("|%x", sha256.Sum256([]byte(text+"\x00"+loc+"\x00"+pos+fmt.Sprint(capt.Large))))[:17]
 	}
 	return sig, func() *image.RGBA {
 		b, ok := a.cfg.Cache.Get(key)

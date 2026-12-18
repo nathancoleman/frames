@@ -1165,3 +1165,15 @@ func TestGuestCode(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, token, tok)
 }
+
+func TestEasyToSee(t *testing.T) {
+	h := newHarness(t)
+	u := h.signIn("nathan-sub", "Nathan")
+	f := h.claimedFrame(u, "Den")
+	assert.False(t, h.state(f, -1).EasyToSee)
+	require.Equal(t, http.StatusOK, h.do("PATCH", "/api/frames/"+f.id, u.auth, map[string]any{"easyToSee": true}).status)
+	assert.True(t, h.state(f, -1).EasyToSee)
+	var fr store.Frame
+	h.do("GET", "/api/frames/"+f.id, u.auth, nil).decode(t, &fr)
+	assert.True(t, fr.EasyToSee)
+}

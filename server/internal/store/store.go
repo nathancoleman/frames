@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS frames (
 	paused           INTEGER NOT NULL DEFAULT 0,
 	guest_code       TEXT NOT NULL DEFAULT '',
 	guest_prev_code  TEXT NOT NULL DEFAULT '',
+	easy_to_see      INTEGER NOT NULL DEFAULT 0,
 	position         INTEGER NOT NULL DEFAULT 0,
 	rev              INTEGER NOT NULL DEFAULT 1,
 	created_at       INTEGER NOT NULL
@@ -328,6 +329,7 @@ func addColumns(ctx context.Context, db *sql.DB) error {
 		{"frames", "paused", "INTEGER NOT NULL DEFAULT 0"},
 		{"frames", "guest_code", "TEXT NOT NULL DEFAULT ''"},
 		{"frames", "guest_prev_code", "TEXT NOT NULL DEFAULT ''"},
+		{"frames", "easy_to_see", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var n int
 		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {

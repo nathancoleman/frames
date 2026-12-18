@@ -20,12 +20,13 @@ func samplePhoto(w, h int) *image.RGBA {
 }
 
 func TestControls(t *testing.T) {
-	for _, size := range []image.Point{{1280, 800}, {800, 1280}} {
-		s := ControlsState{IntervalSeconds: 60, Fit: "cover", GuestURL: "https://frames.nathancoleman.dev/g/abcdefghijklmnopqrstuvwxyz",
+	for i, size := range []image.Point{{1280, 800}, {800, 1280}, {1280, 800}, {800, 1280}} {
+		large := i >= 2
+		s := ControlsState{Large: large, IntervalSeconds: 60, Fit: "cover", GuestURL: "https://frames.nathancoleman.dev/g/abcdefghijklmnopqrstuvwxyz",
 			GuestCode: "K7QA4M", SiteHost: "frames.nathancoleman.dev"}
 		img := Controls(samplePhoto(size.X, size.Y), s)
 		if dir := os.Getenv("FRAMES_PREVIEW"); dir != "" {
-			f, _ := os.Create(filepath.Join(dir, "controls-"+map[bool]string{true: "portrait", false: "landscape"}[size.Y > size.X]+".png"))
+			f, _ := os.Create(filepath.Join(dir, "controls-"+map[bool]string{true: "portrait", false: "landscape"}[size.Y > size.X]+map[bool]string{true: "-large", false: ""}[large]+".png"))
 			png.Encode(f, img)
 			f.Close()
 		}
