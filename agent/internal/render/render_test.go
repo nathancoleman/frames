@@ -97,7 +97,7 @@ func TestFillAndBlend(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	jpeg.Encode(&buf, src, &jpeg.Options{Quality: 95})
-	img, err := DecodePhoto(buf.Bytes(), 100, 100) // crops the middle square
+	img, err := DecodePhoto(buf.Bytes(), 100, 100, "fill") // crops the middle square
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestDecodePhotoContainsOddShapes(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	jpeg.Encode(&buf, src, &jpeg.Options{Quality: 95})
-	img, err := DecodePhoto(buf.Bytes(), 100, 100)
+	img, err := DecodePhoto(buf.Bytes(), 100, 100, FitFor(200, 100, 100, 100))
 	if err != nil {
 		t.Fatal(err)
 	}

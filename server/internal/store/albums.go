@@ -33,6 +33,9 @@ type Photo struct {
 	Location *string    `json:"location"`
 	// CaptionPosition is where the caption and location sit on the screen.
 	CaptionPosition string `json:"captionPosition"`
+	// Fit is how a frame shows it: "cover" fills the screen, "whole" shows all of it, "auto"
+	// lets the frame choose by how close its shape is to the screen's.
+	Fit string `json:"fit"`
 
 	HouseholdID string `json:"-"`
 	ClientID    string `json:"-"`
@@ -312,10 +315,15 @@ func (s *Store) DeleteAlbum(ctx context.Context, householdID, id string) ([]stri
 }
 
 const photoSelect = `SELECT id, album_id, width, height, taken_at, added_at, source_id, household_id, client_id, sha256,
-	caption, location, caption_position FROM photos `
+	caption, location, caption_position, fit FROM photos `
 
 // DefaultCaptionPosition is where a caption goes unless the photo says otherwise.
 const DefaultCaptionPosition = "bottomLeft"
+
+// Fits are the ways a photo can be shown; DefaultFit lets the frame choose.
+var Fits = map[string]bool{"auto": true, "cover": true, "whole": true}
+
+const DefaultFit = "auto"
 
 const photoOrder = ` ORDER BY position, added_at DESC, id`
 
@@ -325,7 +333,7 @@ func scanPhoto(row interface{ Scan(...any) error }) (Photo, error) {
 	var added int64
 	var source, caption, location string
 	err := row.Scan(&p.ID, &p.AlbumID, &p.Width, &p.Height, &taken, &added, &source, &p.HouseholdID, &p.ClientID, &p.SHA256,
-		&caption, &location, &p.CaptionPosition)
+		&caption, &location, &p.CaptionPosition, &p.Fit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -388,6 +396,9 @@ func (s *Store) FindUpload(ctx context.Context, householdID, albumID, clientID, 
 // AddPhoto saves a new photo. If an upload with the same client or source id
 // won a race, that photo is returned with created false.
 func (s *Store) AddPhoto(ctx context.Context, p Photo) (Photo, bool, error) {
+	if p.Fit == "" {
+		p.Fit = DefaultFit
+	}
 	if p.CaptionPosition == "" {
 		p.CaptionPosition = DefaultCaptionPosition
 	}
@@ -439,10 +450,10 @@ func (s *Store) AddPhoto(ctx context.Context, p Photo) (Photo, bool, error) {
 		}
 
 		if _, err := tx.ExecContext(ctx, `INSERT INTO photos (id, household_id, album_id, client_id, source_id,
-			sha256, width, height, taken_at, added_at, sort_at, position, caption, location, caption_position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			sha256, width, height, taken_at, added_at, sort_at, position, caption, location, caption_position, fit)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			p.ID, p.HouseholdID, p.AlbumID, p.ClientID, source, p.SHA256, p.Width, p.Height, taken,
-			ms(p.AddedAt), ms(sortAt), position, deref(p.Caption), deref(p.Location), p.CaptionPosition); err != nil {
+			ms(p.AddedAt), ms(sortAt), position, deref(p.Caption), deref(p.Location), p.CaptionPosition, p.Fit); err != nil {
 			return err
 		}
 
@@ -562,6 +573,7 @@ type PhotoPatch struct {
 	Caption         *string
 	Location        *string
 	CaptionPosition *string
+	Fit             *string
 }
 
 // UpdatePhoto changes a photo's caption, location or caption position, and
@@ -580,7 +592,7 @@ func (s *Store) UpdatePhoto(ctx context.Context, householdID, id string, p Photo
 		for _, f := range []struct {
 			column string
 			value  *string
-		}{{"caption", p.Caption}, {"location", p.Location}, {"caption_position", p.CaptionPosition}} {
+		}{{"caption", p.Caption}, {"location", p.Location}, {"caption_position", p.CaptionPosition}, {"fit", p.Fit}} {
 			if f.value == nil {
 				continue
 			}

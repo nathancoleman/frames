@@ -59,7 +59,7 @@ func TestEndToEnd(t *testing.T) {
 	st = h.state(frame, st.Rev)
 	caption, location := "Fourth of July 🎆", "Pismo Beach, California"
 	require.Equal(t, []store.PlaylistItem{{PhotoID: photo.ID, AlbumID: album.ID, Caption: &caption,
-		Location: &location, CaptionPosition: "bottomLeft", Width: 640, Height: 480}}, st.Playlist)
+		Location: &location, CaptionPosition: "bottomLeft", Width: 640, Height: 480, Fit: "auto"}}, st.Playlist)
 	assert.True(t, st.ShowCaptions)
 	assert.True(t, st.ShowLocation)
 	r = h.do("GET", "/frame/v1/photos/"+photo.ID+"?w=1280&h=800&fit=fill", frame.auth(), nil)

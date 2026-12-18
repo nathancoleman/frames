@@ -128,7 +128,8 @@ CREATE TABLE IF NOT EXISTS photos (
 	-- '' means none.
 	caption          TEXT NOT NULL DEFAULT '',
 	location         TEXT NOT NULL DEFAULT '',
-	caption_position TEXT NOT NULL DEFAULT 'bottomLeft'
+	caption_position TEXT NOT NULL DEFAULT 'bottomLeft',
+	fit              TEXT NOT NULL DEFAULT 'auto'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS photos_client ON photos(household_id, client_id) WHERE client_id != '';
 CREATE UNIQUE INDEX IF NOT EXISTS photos_source ON photos(album_id, source_id) WHERE source_id != '';
@@ -303,6 +304,7 @@ func boolInt(b bool) int {
 func addColumns(ctx context.Context, db *sql.DB) error {
 	for _, c := range []struct{ table, column, def string }{
 		{"frames", "standing", "TEXT NOT NULL DEFAULT ''"},
+		{"photos", "fit", "TEXT NOT NULL DEFAULT 'auto'"},
 	} {
 		var n int
 		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {

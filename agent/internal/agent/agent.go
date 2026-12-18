@@ -664,7 +664,14 @@ func (a *Agent) downloader(ctx context.Context) {
 // portrait, say).
 func (a *Agent) photoKey(id string, w, h int) (key, fit string) {
 	it, _ := a.state.Item(id)
-	fit = render.FitFor(it.Width, it.Height, w, h)
+	switch it.Fit {
+	case "cover":
+		fit = "fill"
+	case "whole":
+		fit = "contain"
+	default:
+		fit = render.FitFor(it.Width, it.Height, w, h)
+	}
 	key, _ = store.PhotoKey(id, w, h, fit)
 	return key, fit
 }
@@ -850,7 +857,7 @@ func (a *Agent) slideshowScreen(w, h int) (string, func() *image.RGBA, bool) {
 	if missing && a.prov.Mode == provision.Online {
 		a.requestPhotos(want, w, h)
 	}
-	key, _ := a.photoKey(id, w, h)
+	key, fit := a.photoKey(id, w, h)
 	loading := func() *image.RGBA { return render.Message(w, h, "Loading photos…", "", false) }
 	if !a.cfg.Cache.Has(key) {
 		if a.curImg != nil && a.shownPhoto != "" && strings.HasPrefix(a.screenNow(), "photo:") {
@@ -872,7 +879,7 @@ func (a *Agent) slideshowScreen(w, h int) (string, func() *image.RGBA, bool) {
 		if !ok {
 			return loading()
 		}
-		img, err := render.DecodePhoto(b, w, h)
+		img, err := render.DecodePhoto(b, w, h, fit)
 		if err != nil {
 			a.logf("photo %s: %v", id, err)
 			return loading()

@@ -55,11 +55,12 @@ albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation, s
 lastSyncedBy}`. A `shared` album mirrors an iCloud shared album on someone's iPhone;
 `sourceId` is the PhotoKit collection's `localIdentifier` on the phone that linked it.
 
-`Photo = {id, albumId, width, height, takenAt, addedAt, sourceId, caption, location, captionPosition}`
+`Photo = {id, albumId, width, height, takenAt, addedAt, sourceId, caption, location, captionPosition, fit}`
 
 - `caption`: text shown on the frame, up to 200 characters, or `null`.
 - `location`: a place name such as "Pismo Beach, California", or `null`. The phone works it out from the photo's GPS before upload (reverse geocoding). Coordinates never leave the phone, and the uploaded JPEG has no metadata.
 - `captionPosition`: where the caption and location sit on the frame: `topLeft`, `topCenter`, `topRight`, `bottomLeft` (default), `bottomCenter` or `bottomRight`. It is relative to the screen as hung, so it holds in portrait and landscape.
+- `fit`: `auto` (default), `cover` or `whole`. How frames show the photo: cover the screen, show the whole photo, or choose by its shape. Set with `X-Fit` on upload or `PATCH /api/photos/{id}`.
 
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
@@ -72,7 +73,7 @@ lastSyncedBy}`. A `shared` album mirrors an iCloud shared album on someone's iPh
 | PUT | `/api/albums/{id}/photos/order` | `{ids: [photoId...]}`: every photo in the album | `204`; `400` on a mismatch. Bumps `rev` for frames showing the album |
 | POST | `/api/albums/{id}/photos[?showOn=<frameId>]` | JPEG bytes, `Content-Type: image/jpeg` | `201 Photo`, or `200` with the existing photo |
 | POST | `/api/albums/{id}/sync` | `{sourceIds: [...]}`: every asset now in the shared album | `{removed: n}`: deletes photos whose `sourceId` isn't listed; `400` for an `upload` album |
-| PATCH | `/api/photos/{id}` | any of `caption`, `location`, `captionPosition` (`null` clears caption or location) | `Photo`; bumps `rev` for frames showing the album |
+| PATCH | `/api/photos/{id}` | any of `caption`, `location`, `captionPosition`, `fit` (`null` clears caption or location) | `Photo`; bumps `rev` for frames showing the album |
 | DELETE | `/api/photos/{id}` | | `204` |
 | GET | `/api/photos/{id}?size=thumb\|large` | | JPEG (`thumb` 400 px, `large` 2048 px long edge) |
 
@@ -90,9 +91,9 @@ means the frame should say `hello` again. `Authorization: Frame <frameId>.<secre
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
 | POST | `/frame/v1/hello` | `{frameId, secret, claimKeyHash (sha256 hex of claimKey), model, screen: {width, height}, version, hasMotionSensor}` | `{claimed}`. First contact registers the frame; later ones must send the same secret (`401` otherwise) |
-| GET | `/frame/v1/state?rev=N` | | Long poll, up to 45 s: answers as soon as the state's `rev` > N, else with the same state. `{rev, claimed, name, orientation, intervalSeconds, nightOff, awake, showCaptions, showLocation, playlist: [{photoId, albumId, caption, location, captionPosition, width, height}] (albums in the household's order, each album's photos in album order), commands: [{id, action, photoId}]}` |
+| GET | `/frame/v1/state?rev=N` | | Long poll, up to 45 s: answers as soon as the state's `rev` > N, else with the same state. `{rev, claimed, name, orientation, intervalSeconds, nightOff, awake, showCaptions, showLocation, playlist: [{photoId, albumId, caption, location, captionPosition, width, height, fit}] (albums in the household's order, each album's photos in album order), commands: [{id, action, photoId}]}` |
 | POST | `/frame/v1/commands/{id}/done` | | `204` |
-| GET | `/frame/v1/photos/{photoId}?w=&h=&fit=fill` | | JPEG cropped to fill exactly w×h (16–2048 each); `fit=contain` scales to fit; without `w` and `h`, the `large` size. Frames fill the screen when a photo's shape is within 1.34× of the screen's (from the playlist's `width`/`height`), otherwise they fetch `contain` and show the whole photo over a blurred copy of itself |
+| GET | `/frame/v1/photos/{photoId}?w=&h=&fit=fill` | | JPEG cropped to fill exactly w×h (16–2048 each); `fit=contain` scales to fit; without `w` and `h`, the `large` size. A photo's `fit` decides: `cover` fills the screen, `whole` shows all of it over a blurred copy of itself, `auto` fills when the photo's shape is within 1.34× of the screen's (from the playlist's `width`/`height`) and shows it whole otherwise |
 | POST | `/frame/v1/events` | `{events: [{kind, at, detail?, photoId?}]}` | `204` |
 
 Event `kind`: `touched` (detail: `previous`/`next`/`tap`/`wake`), `moved`, `turned` (detail: `landscape`/`portrait`, sent when the way the photos show changes; sets the frame's `standing`), `showing` (photoId),

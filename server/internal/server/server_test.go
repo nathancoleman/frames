@@ -997,3 +997,22 @@ func TestTurnedSetsStanding(t *testing.T) {
 	turned("landscape")
 	assert.Equal(t, "landscape", standing())
 }
+
+func TestPhotoFit(t *testing.T) {
+	h := newHarness(t)
+	u := h.signIn("nathan-sub", "Nathan")
+	f := h.claimedFrame(u, "Den")
+	a := h.album(u, "Trips", "upload", "")
+	p, _ := h.upload(u, a.ID, testJPEG(t, 64, 48), "X-Fit", "whole")
+	assert.Equal(t, "whole", p.Fit)
+	require.Equal(t, http.StatusOK, h.do("PATCH", "/api/frames/"+f.id, u.auth, map[string]any{"albumIds": []string{a.ID}}).status)
+	assert.Equal(t, "whole", h.state(f, -1).Playlist[0].Fit)
+
+	r := h.do("PATCH", "/api/photos/"+p.ID, u.auth, map[string]any{"fit": "cover"})
+	require.Equal(t, http.StatusOK, r.status, string(r.body))
+	assert.Equal(t, "cover", h.state(f, -1).Playlist[0].Fit)
+
+	assert.Equal(t, http.StatusBadRequest, h.do("PATCH", "/api/photos/"+p.ID, u.auth, map[string]any{"fit": "stretch"}).status)
+	q, _ := h.upload(u, a.ID, testJPEG(t, 48, 64))
+	assert.Equal(t, "auto", q.Fit, "auto unless asked")
+}

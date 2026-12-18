@@ -79,6 +79,7 @@ type PlaylistItem struct {
 	CaptionPosition string  `json:"captionPosition"`
 	Width           int     `json:"width"` // the original's size, so the frame can choose fill or contain
 	Height          int     `json:"height"`
+	Fit             string  `json:"fit"` // auto, cover or whole
 }
 
 type Command struct {
@@ -329,7 +330,7 @@ func (s *Store) FrameState(ctx context.Context, id string) (FrameState, error) {
 		return st, nil
 	}
 
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.album_id, p.sha256, p.source_id, p.caption, p.location, p.caption_position, p.width, p.height
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.album_id, p.sha256, p.source_id, p.caption, p.location, p.caption_position, p.width, p.height, p.fit
 		FROM photos p JOIN frame_albums fa ON fa.album_id = p.album_id JOIN albums a ON a.id = p.album_id
 		WHERE fa.frame_id = ? AND p.household_id = ?
 		ORDER BY a.position, a.created_at DESC, a.id, p.position, p.added_at DESC, p.id`, id, householdID.String)
@@ -340,7 +341,7 @@ func (s *Store) FrameState(ctx context.Context, id string) (FrameState, error) {
 	for rows.Next() {
 		var item PlaylistItem
 		var sum, source, caption, location string
-		if err := rows.Scan(&item.PhotoID, &item.AlbumID, &sum, &source, &caption, &location, &item.CaptionPosition, &item.Width, &item.Height); err != nil {
+		if err := rows.Scan(&item.PhotoID, &item.AlbumID, &sum, &source, &caption, &location, &item.CaptionPosition, &item.Width, &item.Height, &item.Fit); err != nil {
 			rows.Close()
 			return st, err
 		}

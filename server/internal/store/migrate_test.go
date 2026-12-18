@@ -15,7 +15,7 @@ func TestOpenAddsColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`CREATE TABLE frames (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '')`); err != nil {
+	if _, err := db.Exec(`CREATE TABLE frames (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT ''); CREATE TABLE photos (id TEXT PRIMARY KEY)`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()

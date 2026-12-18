@@ -233,6 +233,14 @@ func (s *Server) uploadPhoto(w http.ResponseWriter, r *http.Request, sess sessio
 		writeError(w, http.StatusBadRequest, captionPositionError)
 		return
 	}
+	fit := r.Header.Get("X-Fit")
+	if fit == "" {
+		fit = store.DefaultFit
+	}
+	if !store.Fits[fit] {
+		writeError(w, http.StatusBadRequest, fitError)
+		return
+	}
 
 	var takenAt *time.Time
 	if v := r.Header.Get("X-Taken-At"); v != "" {
@@ -275,7 +283,7 @@ func (s *Server) uploadPhoto(w http.ResponseWriter, r *http.Request, sess sessio
 	p := store.Photo{
 		ID: store.NewID(), AlbumID: albumID, Width: width, Height: height, TakenAt: takenAt,
 		HouseholdID: sess.HouseholdID, ClientID: clientID, SHA256: hex.EncodeToString(sum[:]),
-		Caption: nullable(caption), Location: nullable(location), CaptionPosition: position,
+		Caption: nullable(caption), Location: nullable(location), CaptionPosition: position, Fit: fit,
 	}
 	if sourceID != "" {
 		p.SourceID = &sourceID
@@ -474,6 +482,14 @@ func (s *Server) updatePhoto(w http.ResponseWriter, r *http.Request, sess sessio
 		}
 		p.CaptionPosition = &v
 	}
+	if raw, ok := body["fit"]; ok {
+		var v string
+		if json.Unmarshal(raw, &v) != nil || !store.Fits[v] {
+			writeError(w, http.StatusBadRequest, fitError)
+			return
+		}
+		p.Fit = &v
+	}
 
 	photo, err := s.store.UpdatePhoto(r.Context(), sess.HouseholdID, r.PathValue("id"), p)
 	if err != nil {
@@ -482,3 +498,5 @@ func (s *Server) updatePhoto(w http.ResponseWriter, r *http.Request, sess sessio
 	}
 	writeJSON(w, http.StatusOK, photo)
 }
+
+const fitError = "fit must be auto, cover or whole"

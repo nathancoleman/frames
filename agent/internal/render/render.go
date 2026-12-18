@@ -433,16 +433,15 @@ func FitFor(pw, ph, w, h int) string {
 	return "contain"
 }
 
-// DecodePhoto decodes a JPEG for a w×h screen. One already cropped to w×h (fit=fill) is a
-// plain decode; a whole photo (fit=contain) that's too different a shape to fill the screen is
-// drawn over a blurred copy of itself.
-func DecodePhoto(b []byte, w, h int) (*image.RGBA, error) {
+// DecodePhoto decodes a JPEG for a w×h screen. With fit "fill" it covers the screen (the server
+// has usually cropped it already); with "contain" the whole photo is drawn over a blurred copy of
+// itself, unless it's already exactly the screen's size.
+func DecodePhoto(b []byte, w, h int, fit string) (*image.RGBA, error) {
 	src, err := jpeg.Decode(bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}
-	sb := src.Bounds()
-	if FitFor(sb.Dx(), sb.Dy(), w, h) == "contain" {
+	if sb := src.Bounds(); fit == "contain" && (sb.Dx() != w || sb.Dy() != h) {
 		return Matte(src, w, h), nil
 	}
 	return Fill(src, w, h), nil

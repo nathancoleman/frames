@@ -50,6 +50,7 @@ type Item struct {
 	CaptionPosition string  `json:"captionPosition"`
 	Width           int     `json:"width"` // the original photo's size; 0 from an older server
 	Height          int     `json:"height"`
+	Fit             string  `json:"fit"` // "cover", "whole", or "auto"/"" to choose by shape
 }
 
 type Command struct {
