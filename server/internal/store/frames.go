@@ -74,6 +74,8 @@ type PlaylistItem struct {
 	Caption         *string `json:"caption"`
 	Location        *string `json:"location"`
 	CaptionPosition string  `json:"captionPosition"`
+	Width           int     `json:"width"` // the original's size, so the frame can choose fill or contain
+	Height          int     `json:"height"`
 }
 
 type Command struct {
@@ -323,7 +325,7 @@ func (s *Store) FrameState(ctx context.Context, id string) (FrameState, error) {
 		return st, nil
 	}
 
-	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.album_id, p.sha256, p.source_id, p.caption, p.location, p.caption_position
+	rows, err := s.db.QueryContext(ctx, `SELECT p.id, p.album_id, p.sha256, p.source_id, p.caption, p.location, p.caption_position, p.width, p.height
 		FROM photos p JOIN frame_albums fa ON fa.album_id = p.album_id JOIN albums a ON a.id = p.album_id
 		WHERE fa.frame_id = ? AND p.household_id = ?
 		ORDER BY a.position, a.created_at DESC, a.id, p.position, p.added_at DESC, p.id`, id, householdID.String)
@@ -334,7 +336,7 @@ func (s *Store) FrameState(ctx context.Context, id string) (FrameState, error) {
 	for rows.Next() {
 		var item PlaylistItem
 		var sum, source, caption, location string
-		if err := rows.Scan(&item.PhotoID, &item.AlbumID, &sum, &source, &caption, &location, &item.CaptionPosition); err != nil {
+		if err := rows.Scan(&item.PhotoID, &item.AlbumID, &sum, &source, &caption, &location, &item.CaptionPosition, &item.Width, &item.Height); err != nil {
 			rows.Close()
 			return st, err
 		}
@@ -394,14 +396,17 @@ func (s *Store) ClaimTarget(ctx context.Context, frameID string) (claimKeyHash, 
 }
 
 // Claim gives an unclaimed frame to a household, or renames a frame the
-// household already has. ErrConflict means another household has it.
+// household already has. ErrConflict means another household has it. An empty
+// orientation means auto for a new frame with a motion sensor, landscape for
+// one without, and no change for a frame the household already has.
 func (s *Store) Claim(ctx context.Context, householdID, frameID, name, orientation string) (Frame, error) {
 	var f Frame
 	err := s.tx(ctx, func(tx *sql.Tx, ch *changes) error {
 		var current sql.NullString
 		var hasMotion bool
-		err := tx.QueryRowContext(ctx, `SELECT household_id, has_motion FROM frames WHERE id = ?`, frameID).
-			Scan(&current, &hasMotion)
+		var was string
+		err := tx.QueryRowContext(ctx, `SELECT household_id, has_motion, orientation FROM frames WHERE id = ?`, frameID).
+			Scan(&current, &hasMotion, &was)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -410,6 +415,16 @@ func (s *Store) Claim(ctx context.Context, householdID, frameID, name, orientati
 		}
 		if current.Valid && current.String != householdID {
 			return ErrConflict
+		}
+		if orientation == "" {
+			switch {
+			case current.Valid: // claiming our own frame again: keep what it has
+				orientation = was
+			case hasMotion: // a new frame that can tell which way is down follows it
+				orientation = "auto"
+			default:
+				orientation = DefaultOrientation
+			}
 		}
 		if orientation == "auto" && !hasMotion {
 			return ErrNoMotionSensor

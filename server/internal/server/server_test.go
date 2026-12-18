@@ -374,6 +374,8 @@ func TestDeleteFrameUnclaims(t *testing.T) {
 	}).status)
 	before := h.state(f, -1)
 	require.Len(t, before.Playlist, 1)
+	assert.Equal(t, 64, before.Playlist[0].Width, "the frame gets each photo's size to choose fill or contain")
+	assert.Equal(t, 48, before.Playlist[0].Height)
 
 	require.Equal(t, http.StatusNoContent, h.do("DELETE", "/api/frames/"+f.id, u.auth, nil).status)
 	st := h.state(f, before.Rev)
@@ -943,4 +945,30 @@ func TestCaptions(t *testing.T) {
 	// Unclaiming resets them.
 	require.Equal(t, http.StatusNoContent, h.do("DELETE", "/api/frames/"+f.id, u.auth, nil).status)
 	assert.True(t, h.state(f, -1).ShowCaptions)
+}
+
+func TestClaimDefaultOrientation(t *testing.T) {
+	h := newHarness(t)
+	u := h.signIn("nathan-sub", "Nathan")
+	claim := func(f testFrame) store.Frame {
+		r := h.do("POST", "/api/frames/claim", u.auth, map[string]string{"frameId": f.id, "claimKey": f.claimKey, "name": "Den"})
+		require.Equal(t, http.StatusCreated, r.status, string(r.body))
+		var fr store.Frame
+		r.decode(t, &fr)
+		return fr
+	}
+
+	// A frame that can tell which way is down starts on auto.
+	tilt := newTestFrame()
+	require.Equal(t, http.StatusOK, h.hello(tilt, true).status)
+	assert.Equal(t, "auto", claim(tilt).Orientation)
+
+	// Claiming it again without an orientation keeps the household's choice.
+	require.Equal(t, http.StatusOK, h.do("PATCH", "/api/frames/"+tilt.id, u.auth, map[string]any{"orientation": "portrait"}).status)
+	assert.Equal(t, "portrait", claim(tilt).Orientation)
+
+	// One without a motion sensor starts on landscape.
+	flat := newTestFrame()
+	require.Equal(t, http.StatusOK, h.hello(flat, false).status)
+	assert.Equal(t, "landscape", claim(flat).Orientation)
 }

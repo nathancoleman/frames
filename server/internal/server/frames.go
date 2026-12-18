@@ -63,10 +63,7 @@ func (s *Server) claimFrame(w http.ResponseWriter, r *http.Request, sess session
 		writeError(w, http.StatusBadRequest, "name must be 1 to 60 characters")
 		return
 	}
-	if body.Orientation == "" {
-		body.Orientation = store.DefaultOrientation
-	}
-	if !validOrientation(body.Orientation) {
+	if body.Orientation != "" && !validOrientation(body.Orientation) {
 		writeError(w, http.StatusBadRequest, "orientation must be landscape, portrait or auto")
 		return
 	}

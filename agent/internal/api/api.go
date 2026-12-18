@@ -48,6 +48,8 @@ type Item struct {
 	Caption         *string `json:"caption"`
 	Location        *string `json:"location"`
 	CaptionPosition string  `json:"captionPosition"`
+	Width           int     `json:"width"` // the original photo's size; 0 from an older server
+	Height          int     `json:"height"`
 }
 
 type Command struct {
@@ -68,6 +70,18 @@ type State struct {
 	ShowLocation    *bool     `json:"showLocation"`
 	Playlist        []Item    `json:"playlist"`
 	Commands        []Command `json:"commands"`
+}
+
+// Item returns the playlist entry for a photo.
+func (s *State) Item(photoID string) (Item, bool) {
+	if s != nil {
+		for _, it := range s.Playlist {
+			if it.PhotoID == photoID {
+				return it, true
+			}
+		}
+	}
+	return Item{}, false
 }
 
 // CaptionFor returns the text to draw over a photo, with the showCaptions/showLocation
@@ -244,8 +258,10 @@ func (c *Client) Done(ctx context.Context, commandID string) error {
 }
 
 // Photo downloads a photo cropped to fill w×h.
-func (c *Client) Photo(ctx context.Context, photoID string, w, h int) ([]byte, error) {
-	resp, err := c.do(ctx, "GET", fmt.Sprintf("/frame/v1/photos/%s?w=%d&h=%d&fit=fill", url.PathEscape(photoID), w, h), nil, true, 2*time.Minute)
+// Photo fetches a photo sized for a w×h screen: fit "fill" crops it to exactly w×h, "contain"
+// scales the whole photo to fit inside.
+func (c *Client) Photo(ctx context.Context, photoID string, w, h int, fit string) ([]byte, error) {
+	resp, err := c.do(ctx, "GET", fmt.Sprintf("/frame/v1/photos/%s?w=%d&h=%d&fit=%s", url.PathEscape(photoID), w, h, url.QueryEscape(fit)), nil, true, 2*time.Minute)
 	if err != nil {
 		return nil, err
 	}

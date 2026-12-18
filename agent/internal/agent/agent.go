@@ -76,6 +76,7 @@ type photoMsg struct {
 
 type dlReq struct {
 	ids  []string
+	fits []string // "fill" or "contain", per id
 	w, h int
 }
 
@@ -636,12 +637,12 @@ func (a *Agent) downloader(ctx context.Context) {
 			return
 		case req = <-a.dlCh:
 		}
-		for _, id := range req.ids {
-			key, err := store.CacheKey(id, req.w, req.h)
+		for i, id := range req.ids {
+			key, err := store.PhotoKey(id, req.w, req.h, req.fits[i])
 			if err != nil || a.cfg.Cache.Has(key) {
 				continue
 			}
-			b, err := a.cfg.API.Photo(ctx, id, req.w, req.h)
+			b, err := a.cfg.API.Photo(ctx, id, req.w, req.h, req.fits[i])
 			if err == nil {
 				err = a.cfg.Cache.Put(key, b)
 			}
@@ -657,8 +658,22 @@ func (a *Agent) downloader(ctx context.Context) {
 	}
 }
 
+// photoKey is the cache key for a photo on a w×h screen, and how it's fetched: cropped to fill
+// the screen, or whole when its shape is too different (a landscape photo on a frame standing
+// portrait, say).
+func (a *Agent) photoKey(id string, w, h int) (key, fit string) {
+	it, _ := a.state.Item(id)
+	fit = render.FitFor(it.Width, it.Height, w, h)
+	key, _ = store.PhotoKey(id, w, h, fit)
+	return key, fit
+}
+
 func (a *Agent) requestPhotos(ids []string, w, h int) {
 	req := dlReq{ids: ids, w: w, h: h}
+	for _, id := range ids {
+		_, fit := a.photoKey(id, w, h)
+		req.fits = append(req.fits, fit)
+	}
 	select {
 	case a.dlCh <- req:
 	default:
@@ -687,7 +702,7 @@ func (a *Agent) onPhoto(p photoMsg) {
 	r := a.rotation()
 	w, h := a.logicalSize(r)
 	for _, id := range a.show.Order() {
-		if key, _ := store.CacheKey(id, w, h); a.cfg.Cache.Has(key) {
+		if key, _ := a.photoKey(id, w, h); a.cfg.Cache.Has(key) {
 			a.show.JumpTo(id, time.Now())
 			return
 		}
@@ -808,7 +823,7 @@ func (a *Agent) slideshowScreen(w, h int) (string, func() *image.RGBA, bool) {
 	want := append([]string{id}, a.show.Upcoming(3)...)
 	missing := false
 	for _, pid := range want {
-		if key, _ := store.CacheKey(pid, w, h); !a.cfg.Cache.Has(key) {
+		if key, _ := a.photoKey(pid, w, h); !a.cfg.Cache.Has(key) {
 			if t, failed := a.failedPhotos[pid]; !failed || time.Since(t) > 30*time.Second {
 				missing = true
 			}
@@ -817,7 +832,7 @@ func (a *Agent) slideshowScreen(w, h int) (string, func() *image.RGBA, bool) {
 	if missing && a.prov.Mode == provision.Online {
 		a.requestPhotos(want, w, h)
 	}
-	key, _ := store.CacheKey(id, w, h)
+	key, _ := a.photoKey(id, w, h)
 	loading := func() *image.RGBA { return render.Message(w, h, "Loading photos…", "", false) }
 	if !a.cfg.Cache.Has(key) {
 		if a.curImg != nil && a.shownPhoto != "" && strings.HasPrefix(a.screenNow(), "photo:") {

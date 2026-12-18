@@ -149,7 +149,7 @@ final class AddFrameFlowTests: XCTestCase {
         XCTAssertEqual(setup.wifi.first?.password, "hunter2hunter2")
         XCTAssertEqual(hotspot.leaves, ["Frame-7Q2C"], "leaves the hotspot after sending Wi-Fi")
         XCTAssertEqual(claimer.claims.count, 3)
-        XCTAssertEqual(claimer.claims.first, ClaimRequest(frameId: "FRAMEAAAABBBB234", claimKey: "CLAIMKEYAAAABBBBCCCCDDDD23", name: "Living room", orientation: .landscape))
+        XCTAssertEqual(claimer.claims.first, ClaimRequest(frameId: "FRAMEAAAABBBB234", claimKey: "CLAIMKEYAAAABBBBCCCCDDDD23", name: "Living room", orientation: nil))
         XCTAssertEqual(flow.step, .name)
         XCTAssertEqual(flow.stage, 3)
         XCTAssertEqual(flow.name, "Living room")
@@ -160,6 +160,22 @@ final class AddFrameFlowTests: XCTestCase {
         XCTAssertEqual(claimer.patches, [FramePatch(name: "Kitchen", orientation: .auto)])
         XCTAssertEqual(saved?.name, "Kitchen")
         XCTAssertEqual(flow.step, .done)
+    }
+
+    func testNewFrameWithMotionSensorStartsOnAuto() async {
+        let flow = makeFlow()
+        flow.begin()
+        await flow.scanned(qr)
+        flow.selectedSSID = "Cafe"
+        var frame = Frame(id: "FRAMEAAAABBBB234", name: "Living room")
+        frame.hasMotionSensor = true
+        frame.orientation = .auto // what the server picks when the claim names no orientation
+        claimer.claimAnswers = [.success(frame)]
+        await flow.connect()
+        XCTAssertNil(claimer.claims.first?.orientation, "the claim leaves orientation to the server")
+        XCTAssertEqual(flow.orientation, .auto)
+        _ = await flow.finish()
+        XCTAssertEqual(claimer.patches, [], "keeping Auto needs no patch")
     }
 
     func testFinishWithoutChangesSkipsPatch() async {

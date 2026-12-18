@@ -413,14 +413,59 @@ func Reset(w, h int) *image.RGBA {
 	return c.RGBA
 }
 
-// DecodePhoto decodes a JPEG and scales it to fill w×h, cropping the overflow. The server
-// already crops to the size asked for, so this is usually a plain decode.
+// MaxFillStretch is how far a photo's shape may differ from the screen's and still fill it
+// (cropping the overflow): 4:3 on a 16:10 screen fills, a landscape photo on a portrait screen
+// doesn't. Beyond it the whole photo is shown over a blurred copy of itself.
+const MaxFillStretch = 1.34
+
+// FitFor says how to show a pw×ph photo on a w×h screen: "fill" or "contain". Unknown sizes fill.
+func FitFor(pw, ph, w, h int) string {
+	if pw <= 0 || ph <= 0 || w <= 0 || h <= 0 {
+		return "fill"
+	}
+	r := (float64(pw) / float64(ph)) / (float64(w) / float64(h))
+	if r < 1 {
+		r = 1 / r
+	}
+	if r <= MaxFillStretch {
+		return "fill"
+	}
+	return "contain"
+}
+
+// DecodePhoto decodes a JPEG for a w×h screen. One already cropped to w×h (fit=fill) is a
+// plain decode; a whole photo (fit=contain) that's too different a shape to fill the screen is
+// drawn over a blurred copy of itself.
 func DecodePhoto(b []byte, w, h int) (*image.RGBA, error) {
 	src, err := jpeg.Decode(bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}
+	sb := src.Bounds()
+	if FitFor(sb.Dx(), sb.Dy(), w, h) == "contain" {
+		return Matte(src, w, h), nil
+	}
 	return Fill(src, w, h), nil
+}
+
+// Matte draws the whole of src centred on a w×h canvas, over a blurred, darkened copy of src
+// that fills the rest.
+func Matte(src image.Image, w, h int) *image.RGBA {
+	// Blur cheaply: shrink the filled copy to a few dozen pixels, then stretch it back.
+	tiny := Fill(src, max(1, w/32), max(1, h/32))
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	xdraw.BiLinear.Scale(dst, dst.Rect, tiny, tiny.Rect, draw.Src, nil)
+	for i := 0; i < len(dst.Pix); i += 4 { // darken so the photo stands out
+		dst.Pix[i] = uint8(int(dst.Pix[i]) * 5 / 8)
+		dst.Pix[i+1] = uint8(int(dst.Pix[i+1]) * 5 / 8)
+		dst.Pix[i+2] = uint8(int(dst.Pix[i+2]) * 5 / 8)
+	}
+	sb := src.Bounds()
+	scale := math.Min(float64(w)/float64(sb.Dx()), float64(h)/float64(sb.Dy()))
+	cw, ch := int(math.Round(float64(sb.Dx())*scale)), int(math.Round(float64(sb.Dy())*scale))
+	r := image.Rect((w-cw)/2, (h-ch)/2, (w-cw)/2+cw, (h-ch)/2+ch)
+	xdraw.ApproxBiLinear.Scale(dst, r, src, sb, draw.Src, nil)
+	return dst
 }
 
 // Fill scales src to cover w×h, centred.

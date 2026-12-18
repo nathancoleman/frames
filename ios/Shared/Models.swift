@@ -50,7 +50,7 @@ struct AuthResponse: Codable, Sendable {
 // MARK: - Frames
 
 enum Orientation: String, Codable, CaseIterable, Hashable, Sendable {
-    case landscape, portrait, auto
+    case auto, landscape, portrait // pickers list them in this order
 
     init(from decoder: Decoder) throws {
         self = Orientation(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .landscape
@@ -198,7 +198,8 @@ struct ClaimRequest: Codable, Hashable, Sendable {
     var frameId: String
     var claimKey: String
     var name: String
-    var orientation: Orientation
+    /// nil lets the server choose: auto for a frame with a motion sensor, else landscape.
+    var orientation: Orientation?
 }
 
 enum FrameAction: String, Codable, Sendable {

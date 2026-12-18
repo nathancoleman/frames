@@ -58,7 +58,7 @@ final class AddFrameFlow {
     var otherSSID = ""
     var password = ""
     var name = AddFrameFlow.defaultName
-    var orientation: Orientation = .landscape
+    var orientation: Orientation = .auto
 
     @ObservationIgnored private let api: any FrameClaiming
     @ObservationIgnored private let hotspot: any HotspotJoining
@@ -203,7 +203,7 @@ final class AddFrameFlow {
     private func pollClaim(_ code: SetupCode, timeout: TimeInterval) async -> ClaimOutcome {
         let deadline = clock.now().addingTimeInterval(timeout)
         let claim = ClaimRequest(frameId: code.frameId, claimKey: code.claimKey,
-                                 name: cleanName.isEmpty ? Self.defaultName : cleanName, orientation: orientation)
+                                 name: cleanName.isEmpty ? Self.defaultName : cleanName, orientation: nil)
         while !stopped {
             do {
                 let frame = try await api.claimFrame(claim)

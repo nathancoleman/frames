@@ -85,10 +85,10 @@ func TestQRTile(t *testing.T) {
 }
 
 func TestFillAndBlend(t *testing.T) {
-	src := image.NewRGBA(image.Rect(0, 0, 200, 100))
-	for x := 0; x < 200; x++ {
+	src := image.NewRGBA(image.Rect(0, 0, 120, 100)) // 1.2:1, close enough to square to fill
+	for x := 0; x < 120; x++ {
 		for y := 0; y < 100; y++ {
-			if x < 100 {
+			if x < 60 {
 				src.Set(x, y, color.RGBA{255, 0, 0, 255})
 			} else {
 				src.Set(x, y, color.RGBA{0, 0, 255, 255})
@@ -164,4 +164,48 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b)
+}
+
+func TestFitFor(t *testing.T) {
+	for _, c := range []struct {
+		pw, ph, w, h int
+		want       string
+	}{
+		{4032, 3024, 1280, 800, "fill"},    // 4:3 on a landscape 16:10 screen
+		{3024, 4032, 800, 1280, "fill"},    // 3:4 on a portrait screen
+		{4032, 3024, 800, 1280, "contain"}, // landscape photo, frame standing portrait
+		{3024, 4032, 1280, 800, "contain"}, // portrait photo, frame standing landscape
+		{0, 0, 1280, 800, "fill"},          // unknown size (older server)
+	} {
+		if got := FitFor(c.pw, c.ph, c.w, c.h); got != c.want {
+			t.Errorf("FitFor(%d, %d, %d, %d) = %s, want %s", c.pw, c.ph, c.w, c.h, got, c.want)
+		}
+	}
+}
+
+func TestDecodePhotoContainsOddShapes(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 200, 100)) // 2:1 on a square screen: shown whole
+	for x := 0; x < 200; x++ {
+		for y := 0; y < 100; y++ {
+			c := color.RGBA{255, 0, 0, 255}
+			if x >= 100 {
+				c = color.RGBA{0, 0, 255, 255}
+			}
+			src.Set(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	jpeg.Encode(&buf, src, &jpeg.Options{Quality: 95})
+	img, err := DecodePhoto(buf.Bytes(), 100, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The whole photo sits in the middle band, red edge to blue edge.
+	if l, r := img.RGBAAt(3, 50), img.RGBAAt(96, 50); l.R < 200 || r.B < 200 {
+		t.Fatalf("photo edges: left %v right %v", l, r)
+	}
+	// Above it is the darkened backdrop, never full brightness.
+	if top := img.RGBAAt(50, 5); top.R > 200 || top.B > 200 {
+		t.Fatalf("backdrop too bright: %v", top)
+	}
 }

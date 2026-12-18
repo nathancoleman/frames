@@ -39,6 +39,16 @@ func CacheKey(photoID string, w, h int) (string, error) {
 	return fmt.Sprintf("%s_%dx%d.jpg", photoID, w, h), nil
 }
 
+// PhotoKey is CacheKey for a photo fetched with a fit: "fill" keeps CacheKey's name, "contain"
+// (the whole photo, smaller than w×h) gets its own.
+func PhotoKey(photoID string, w, h int, fit string) (string, error) {
+	k, err := CacheKey(photoID, w, h)
+	if err != nil || fit != "contain" {
+		return k, err
+	}
+	return strings.TrimSuffix(k, ".jpg") + "_contain.jpg", nil
+}
+
 func OpenCache(dir string, maxBytes int64) (*Cache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
