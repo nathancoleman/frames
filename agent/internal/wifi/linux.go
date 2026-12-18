@@ -95,6 +95,38 @@ func (l *Linux) wpaConf() string     { return filepath.Join(l.cfg.ConfDir, "wpa_
 func (l *Linux) wpaCtrlDir() string  { return filepath.Join(l.cfg.RunDir, "wpa_supplicant") }
 func (l *Linux) hostapdConf() string { return filepath.Join(l.cfg.ConfDir, "hostapd.conf") }
 
+// killStale stops wpa_supplicant/hostapd processes left by an earlier run of the agent (they
+// outlive it when it's restarted, keep wlan0, and make the new ones exit at start). It only
+// touches processes whose command line names our own config files.
+func (l *Linux) killStale() {
+	mine := []string{l.wpaConf(), l.hostapdConf()}
+	ents, _ := os.ReadDir("/proc")
+	for _, e := range ents {
+		pid := e.Name()
+		if pid == "" || pid[0] < '0' || pid[0] > '9' {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("/proc", pid, "cmdline"))
+		if err != nil {
+			continue
+		}
+		cmd := strings.ReplaceAll(string(b), "\x00", " ")
+		for _, m := range mine {
+			if strings.Contains(cmd, m) {
+				var n int
+				fmt.Sscan(pid, &n)
+				if n > 0 && n != os.Getpid() {
+					if p, err := os.FindProcess(n); err == nil {
+						_ = p.Kill()
+						l.logf("stopped leftover %s (pid %d)", strings.Fields(cmd)[0], n)
+					}
+				}
+				break
+			}
+		}
+	}
+}
+
 // chownWifi hands a path to the "wifi" user so the privilege-dropping wpa_supplicant/hostapd
 // can read it. No-op when WifiUID is 0 (mainline, everything runs as root).
 func (l *Linux) chownWifi(path string) {
@@ -113,6 +145,7 @@ func (l *Linux) ip(args ...string) error {
 
 // Start loads the driver and starts client mode.
 func (l *Linux) Start() error {
+	l.killStale()
 	for _, d := range []string{l.cfg.ConfDir, l.cfg.RunDir, l.wpaCtrlDir()} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
