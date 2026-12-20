@@ -15,20 +15,14 @@ cp "$tmp/src/.miren/app.toml" "$tmp/out/.miren/"
 cd "$tmp/src"
 go vet ./...
 go test -count=1 ./...
-if [[ $app == lean-into-life ]]; then
-  # Use the project's Tailwind and Go stages, exporting only the Linux binary.
-  sed '/^FROM litestream/,$d' Dockerfile > "$tmp/build"
-  printf '\nFROM scratch\nCOPY --from=builder /app/server /server\n' >> "$tmp/build"
-  docker buildx build --platform linux/amd64 -f "$tmp/build" --output "type=local,dest=$tmp/out" .
-  cp litestream.yml "$tmp/out/"
-  mkdir "$tmp/out/scripts"
-  cp scripts/litestream-entrypoint.sh "$tmp/out/scripts/"
-  sed -n '/^FROM litestream/,$p' Dockerfile | sed 's|COPY --from=builder /app/server|COPY server|' > "$tmp/out/Dockerfile"
-else
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$tmp/out/$app" .
-  printf 'FROM alpine:3.23\nRUN apk add --no-cache ca-certificates\nCOPY %s /%s\nEXPOSE 8080\nCMD ["/%s"]\n' "$app" "$app" "$app" > "$tmp/out/Dockerfile"
-fi
-[[ $(cat .miren/app.toml | head -1) == "name = \"$app\"" ]]
-[[ ${1:-} != --check ]] || exit 0
-COPYFILE_DISABLE=1 tar -C "$tmp/out" -czf - . | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=deploy/miren_known_hosts root@157.245.12.106 "set -e; umask 077; d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; tar xzf - -C \"\$d\"; flock -w 300 /run/personal-deploy.lock miren deploy -y -q -d \"\$d\" -m '$app $rev'"
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$tmp/out/$app" .
+printf 'FROM alpine:3.23\nRUN apk add --no-cache ca-certificates\nCOPY %s /%s\nEXPOSE 8080\nCMD ["/%s"]\n' "$app" "$app" "$app" > "$tmp/out/Dockerfile"
+grep -Fxq "name = \"$app\"" .miren/app.toml
+case ${1:-} in
+  --check) exit 0 ;;
+  --verify) mode=--analyze ;;
+  "") mode="-y -q -m '$app $rev'" ;;
+  *) echo "Usage: bin/deploy [--check|--verify]" >&2; exit 2 ;;
+esac
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$tmp/out" -czf - . | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=deploy/miren_known_hosts root@157.245.12.106 "set -e; umask 077; d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; tar xzf - -C \"\$d\"; flock -w 300 /run/personal-deploy.lock miren deploy $mode -d \"\$d\""
 curl -fsS --retry 4 --max-time 15 --resolve "$host:443:157.245.12.106" -o /dev/null -w "$host %{http_code}\n" "https://$host/up"
