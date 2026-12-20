@@ -24,5 +24,13 @@ case ${1:-} in
   "") mode="-y -q -m '$app $rev'" ;;
   *) echo "Usage: bin/deploy [--check|--verify]" >&2; exit 2 ;;
 esac
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$tmp/out" -czf - . | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=deploy/miren_known_hosts root@157.245.12.106 "set -e; umask 077; d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; tar xzf - -C \"\$d\"; flock -w 300 /run/personal-deploy.lock miren deploy $mode -d \"\$d\""
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  if [[ $mode == --analyze ]]; then
+    miren deploy --analyze -d "$tmp/out"
+  else
+    miren deploy -y -q -d "$tmp/out" -m "$app $rev"
+  fi
+else
+  COPYFILE_DISABLE=1 tar --no-xattrs -C "$tmp/out" -czf - . | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=deploy/miren_known_hosts root@157.245.12.106 "set -e; umask 077; d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; tar xzf - -C \"\$d\"; flock -w 300 /run/personal-deploy.lock miren deploy $mode -d \"\$d\""
+fi
 curl -fsS --retry 4 --max-time 15 --resolve "$host:443:157.245.12.106" -o /dev/null -w "$host %{http_code}\n" "https://$host/up"

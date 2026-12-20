@@ -58,6 +58,8 @@ the server picks the APNs host to match.
 
 ## Deploy to Miren
 
+Pushes to `main` automatically test, build and deploy the frames server through GitHub Actions. Use **Deploy to Miren** on `main` to retry a release. Production secrets stay on Miren. The runner uses a restricted SSH connection and short-lived GitHub OIDC credentials. Device firmware still uses the separate signed agent release process.
+
 Run `bin/deploy --check` to test and build the committed server locally.
 Run `bin/deploy --verify` to also check the build with Miren and verify HTTPS without releasing.
 Run `bin/deploy` to send the build to personal-miren over SSH and check

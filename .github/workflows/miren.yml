@@ -1,0 +1,67 @@
+name: Deploy to Miren
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: production
+      url: https://frames.nathancoleman.dev
+    defaults:
+      run:
+        shell: bash
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Install pinned Miren CLI
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://api.miren.cloud/assets/release/miren/v0.18.0/miren-linux-amd64.tar.gz
+          echo '1cc58e879121176ede24cd1f974d72e109d2313d9869a647f90e64fd71d2f45a  miren-linux-amd64.tar.gz' | sha256sum -c -
+          tar xzf miren-linux-amd64.tar.gz miren
+          sudo install -m755 miren /usr/local/bin/miren
+      - name: Test, build and deploy with GitHub OIDC
+        env:
+          MIREN_CLUSTER: ${{ secrets.MIREN_CLUSTER }}
+          TRANSPORT_KEY: ${{ secrets.MIREN_TRANSPORT_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/miren-transport"
+          printf '%s\n' "$TRANSPORT_KEY" > "$key"
+          unset TRANSPORT_KEY
+          # The SSH account can only relay to the local Miren API. OIDC authorizes the deploy.
+          # The pinned CLI also checks for a cluster entry on a fresh runner.
+          mkdir -p "$HOME/.config/miren"
+          printf 'active_cluster: personal\nclusters:\n  personal:\n    hostname: 127.0.0.1:8443\n' > "$HOME/.config/miren/clientconfig.yaml"
+          fifo="$RUNNER_TEMP/miren-replies"
+          mkfifo "$fifo"
+          python3 deploy/miren-transport.py client < "$fifo" | \
+            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=deploy/miren_known_hosts -i "$key" miren-ci-lean@157.245.12.106 > "$fifo" &
+          relay=$!
+          trap 'kill "$relay" 2>/dev/null || true; rm -f "$key" "$fifo"' EXIT
+          sleep 2
+          kill -0 "$relay"
+          bin/deploy
