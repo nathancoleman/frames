@@ -44,24 +44,9 @@ jobs:
       - name: Test, build and deploy with GitHub OIDC
         env:
           MIREN_CLUSTER: ${{ secrets.MIREN_CLUSTER }}
-          TRANSPORT_KEY: ${{ secrets.MIREN_TRANSPORT_KEY }}
         run: |
           set -euo pipefail
-          umask 077
-          key="$RUNNER_TEMP/miren-transport"
-          printf '%s\n' "$TRANSPORT_KEY" > "$key"
-          unset TRANSPORT_KEY
-          # The SSH account can only relay to the local Miren API. OIDC authorizes the deploy.
-          # The pinned CLI also checks for a cluster entry on a fresh runner.
+          # The pinned CLI requires a config entry even with a fingerprint in MIREN_CLUSTER.
           mkdir -p "$HOME/.config/miren"
-          printf 'active_cluster: personal\nclusters:\n  personal:\n    hostname: 127.0.0.1:8443\n' > "$HOME/.config/miren/clientconfig.yaml"
-          fifo="$RUNNER_TEMP/miren-replies"
-          mkfifo "$fifo"
-          python3 deploy/miren-transport.py client < "$fifo" | \
-            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-              -o UserKnownHostsFile=deploy/miren_known_hosts -i "$key" miren-ci-lean@157.245.12.106 > "$fifo" &
-          relay=$!
-          trap 'kill "$relay" 2>/dev/null || true; rm -f "$key" "$fifo"' EXIT
-          sleep 2
-          kill -0 "$relay"
+          printf 'active_cluster: personal\nclusters:\n  personal:\n    hostname: %s\n' "${MIREN_CLUSTER%%;*}" > "$HOME/.config/miren/clientconfig.yaml"
           bin/deploy
