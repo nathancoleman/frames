@@ -59,6 +59,7 @@ the server picks the APNs host to match.
 ## Deploy to Miren
 
 Run `bin/deploy --check` to test and build the committed server locally.
+Run `bin/deploy --verify` to also check the build with Miren and verify HTTPS without releasing.
 Run `bin/deploy` to send the build to personal-miren over SSH and check
 [the live service](https://frames.nathancoleman.dev/up). The host key is pinned in
 `deploy/miren_known_hosts`. The server runs Miren app `frames`.
