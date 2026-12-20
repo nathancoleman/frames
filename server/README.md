@@ -56,46 +56,27 @@ Tests: `go test ./...` and `go vet ./...`.
 Each device registers as `sandbox` (Xcode builds) or `production` (TestFlight, App Store), and
 the server picks the APNs host to match.
 
-## Deploy
+## Deploy to Miren
 
-The server runs on the Lean Into Life server, in its own container (`frames-<version>`) with data
-in `/opt/frames/data` and env in `/opt/frames/env`, behind the kamal-proxy that's already there.
+Run `bin/deploy --check` to test and build the committed server locally.
+Run `bin/deploy` to send the build to personal-miren over SSH and check
+[the live service](https://frames.nathancoleman.dev/up). The host key is pinned in
+`deploy/miren_known_hosts`. The server runs Miren app `frames`.
 
-    bin/setup      # once: creates ~/.config/frames/config.json
-    bin/deploy     # each release; needs server/ committed
+Keep a single instance with its persistent disk mounted at `/data`.
+The cluster supplies credentials through references in `.miren/app.toml`.
+Changing a local setup file will not rotate them. On the server use
+`miren secret set` with the reference path and redeploy. Verify backups
+before changing disk settings or migrating data.
 
-`bin/deploy` checks that Lean Into Life is healthy, runs the tests, builds a Linux binary on this
-Mac, uploads it with a fresh env file, and only switches over once the new container passes
-`/up`. It never restarts the proxy. The database isn't backed up yet.
+The signed agent publisher uses the same disk's releases directory and the
+existing local signing key. Keep the disk marker `.import-target` set to
+`frames` when restoring. Allow at least 60 seconds for frame long polling.
+Update `frames/frames-allowed-apple-subs` with comma-separated Apple subjects.
+APNs delivery requires both APNS_KEY_P8 and APNS_KEY_ID secret references.
+Without those credentials the app logs pushes.
 
-Before the first deploy:
 
-1. **DNS.** Point an `A` record for `frames.nathancoleman.dev` at `104.131.96.2`. The script
-   won't deploy until public DNS shows it.
-2. **App ID.** At developer.apple.com → Certificates, IDs & Profiles → Identifiers, open (or
+At developer.apple.com → Certificates, IDs & Profiles → Identifiers, open (or
    create) the App ID `com.nathancoleman.frames` and turn on **Sign in with Apple** and **Push
    Notifications**. Automatic signing in Xcode picks these up.
-3. **APNs key.** Keys → **+** → name it "Frames APNs", tick **Apple Push Notifications service
-   (APNs)**, continue and download `AuthKey_XXXXXXXXXX.p8` (it can only be downloaded once). Save
-   it as `~/.config/frames/AuthKey.p8` (`chmod 600`) and put the 10-character key id in
-   `apns_key_id` in the config. One key works for both sandbox and production. Without it, deploys
-   still work and pushes are only logged.
-4. **Your Apple `sub`.** Deploy, then sign in from the app. The server answers 403 and logs
-   `sign-in rejected: Apple sub "001234.abcdef…" isn't in FRAMES_ALLOWED_APPLE_SUBS`. Read it
-   with `ssh root@104.131.96.2 'docker logs $(docker ps -qf name=^frames-) 2>&1 | grep "sign-in rejected"'`,
-   add Nathan's and Katherine's to `allowed_apple_subs` in the config, and deploy again. (The
-   first deploy needs at least one entry; any placeholder works.)
-
-`~/.config/frames/config.json`:
-
-```json
-{
-  "base_url": "https://frames.nathancoleman.dev",
-  "allowed_apple_subs": ["001234.abc…", "005678.def…"],
-  "apns_key_path": "/Users/nathancoleman/.config/frames/AuthKey.p8",
-  "apns_key_id": "ABCDE12345",
-  "apns_team_id": "J3GLV5WWSZ",
-  "apns_topic": "com.nathancoleman.frames",
-  "apple_audience": "com.nathancoleman.frames"
-}
-```

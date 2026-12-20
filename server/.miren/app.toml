@@ -1,0 +1,44 @@
+name = "frames"
+
+[build]
+dockerfile = "Dockerfile"
+
+[services.web]
+port = 8080
+
+[services.web.concurrency]
+mode = "fixed"
+num_instances = 1
+
+[[services.web.disks]]
+name = "frames-data"
+mount_path = "/data"
+size_gb = 5
+
+[[env]]
+key = "FRAMES_ADDR"
+value = ":8080"
+
+[[env]]
+key = "FRAMES_DATA"
+value = "/data"
+
+[[env]]
+key = "FRAMES_ALLOWED_APPLE_SUBS"
+backend = "cluster"
+ref = "frames/frames-allowed-apple-subs"
+
+[[env]]
+key = "FRAMES_APPLE_AUDIENCE"
+backend = "cluster"
+ref = "frames/frames-apple-audience"
+
+[[env]]
+key = "APNS_TEAM_ID"
+backend = "cluster"
+ref = "frames/apns-team-id"
+
+[[env]]
+key = "APNS_TOPIC"
+backend = "cluster"
+ref = "frames/apns-topic"

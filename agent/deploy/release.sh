@@ -8,8 +8,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-server=${FRAMES_SERVER:-root@104.131.96.2}
-known_hosts=../server/deploy/known_hosts
+server=${FRAMES_SERVER:-root@157.245.12.106}
+known_hosts=../server/deploy/miren_known_hosts
 key="$HOME/.config/frames/update-key"
 
 [[ -e $key ]] || { echo "No update key at $key. Frames only trust builds signed with it." >&2; exit 1; }
@@ -28,10 +28,13 @@ trap 'rm -rf "$out"' EXIT
 go run ./cmd/frames-sign -build "$build" -version "$version" -in build/frame-agent-linux-armv7 -out "$out"
 
 remote() { ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" "$server" "$@"; }
+# Resolve the mounted production disk and fail closed if it has changed.
+release_dir=$(remote 'set -e; cd /var/lib/miren/disks; marker=$(grep -lxF frames */.import-target); disk=${marker%/*}; mountpoint -q "$disk"; test -s "$disk/frames.db"; echo "$PWD/$disk/releases"')
+[[ $release_dir =~ ^/var/lib/miren/disks/disk-vol-[a-zA-Z0-9]+/releases$ ]] || exit 1
 # The binary goes first and latest.json last, so a frame never sees a manifest without its file.
 COPYFILE_DISABLE=1 tar -C "$out" -czf - "frame-agent-$build" |
-  remote "umask 077 && mkdir -p /opt/frames/data/releases && tar -xzf - -C /opt/frames/data/releases"
-remote "umask 077 && cat > /opt/frames/data/releases/latest.json.tmp && mv /opt/frames/data/releases/latest.json.tmp /opt/frames/data/releases/latest.json" < "$out/latest.json"
+  remote "umask 077 && mkdir -p $release_dir && tar -xzf - -C $release_dir"
+remote "umask 077 && cat > $release_dir/latest.json.tmp && mv $release_dir/latest.json.tmp $release_dir/latest.json" < "$out/latest.json"
 # Keep the last three builds.
-remote "cd /opt/frames/data/releases && ls -1t frame-agent-* | tail -n +4 | xargs -r rm -f"
+remote "cd $release_dir && ls -1t frame-agent-* | tail -n +4 | xargs -r rm -f"
 echo "Released build $build ($version). Frames install it within about 6 hours, when they're quiet."
