@@ -289,6 +289,12 @@ func main() {
 		if port == "" {
 			port = "443"
 		}
+		if isLinux && !*tv {
+			// A server that moved is otherwise blocked by the firewall's pinned addresses.
+			if err := followServer(ctx, serverURL.Hostname(), *dataDir, logf); err != nil {
+				logf("firewall: %v", err)
+			}
+		}
 		c, err := netx.Dial(ctx, "tcp", net.JoinHostPort(serverURL.Hostname(), port))
 		if err != nil {
 			return err
@@ -314,6 +320,7 @@ func main() {
 	})
 	if isLinux && !*dev && !*tv {
 		go selfUpdate(ctx, client, a.Quiet, stop, logf)
+		go followServerEvery(ctx, serverURL.Hostname(), *dataDir, 30*time.Minute, logf)
 	}
 	if err := a.Run(ctx); err != nil && ctx.Err() == nil {
 		log.Fatal(err)
