@@ -69,6 +69,12 @@ hardware.
   alternating each reading with a dummy 0 to force an event. Never `insmod`/`rmmod`
   `ltr_501als.ko`: it's for another sensor (`ls_fetch_sysconfig_para err`), and unloading it
   crashed the kernel.
+- **The front pinhole:** it isn't a working sensor or mic. The board config lists a light sensor
+  (`ls_para`: LTR-501/JSA1212 at 0x23 on twi1) with `ls_used = 0`, and the kernel never probes
+  it. `lightsensor` is a placeholder input. Frame2 recorded nothing through any of the codec's
+  mic inputs (`cmd/frames-mic`, which lists and sets mixer controls and records over ALSA
+  ioctls), so there's no mic behind it either.
+
 - **Vendor software:** the stock app `com.efercro.os.aimor` takes remote root commands from
   `imsconnect.efercro.com:7806`. Keep a stock unit off your Wi-Fi until `install.sh` has disabled
   the vendor packages.
