@@ -26,7 +26,7 @@ These run under the frame's minimal Android shell:
 - **No `awk`** on the PF1007L, **`pidof` lists every pid**, and **`sed` can hang**. Find processes by
   reading `ps` output in a `while read` loop.
 - The firewall only lets a frame reach the server's IPs on 443. `install.sh` writes them into
-  `frame-agent.conf`, and since build 40 the agent re-resolves the server every 30 minutes and
+  `frame-agent.conf`, and since build 42 the agent re-resolves the server every 30 minutes and
   rewrites `SERVER_IPS` and reruns `firewall.sh` when they change. Older builds can't follow a
   server move: fix them over adb.
 - `iptables` must use `-w`: Android's `netd` holds the xtables lock at boot.
