@@ -47,8 +47,11 @@ hardware.
 - **No hotspot:** `hostapd` (AP mode) fails on the AIC8800, so phone-based Wi-Fi setup over the
   frame's hotspot doesn't work on this board. Seed `/data/frames/wifi.json`
   (`{"ssid","password"}`; the password may be plaintext or a 64-hex PSK) over adb instead.
-- **Accelerometer:** `--accel-axes -y,-x`, verified with the frame upright in landscape and in
-  portrait.
+- **Accelerometer:** the sensor isn't mounted the same way on every unit. Frame1 needs
+  `--accel-axes -y,-x` (the installer's default), Frame2 `x,-y`. Check each new frame upright in
+  landscape and in portrait; pass `--accel-axes` to `install.sh`, or edit `AGENT_FLAGS` in
+  `/data/frames/frame-agent.conf` (from the Mac: the frame's `sed` mangles it) and reboot.
+  Upright in landscape, gravity should map to +y.
 - **Clock:** after a cold boot the clock reads 1970 until SNTP sets it. `SyncTime` runs before the
   first TLS call.
 - **Finding it:** the IP and MAC change every boot (OUI `88:00:33`). Scan the LAN for an open

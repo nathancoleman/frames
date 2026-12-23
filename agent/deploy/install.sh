@@ -1,7 +1,8 @@
 #!/bin/sh
 # Install frame-agent on a rooted Android 6 frame over adb, and lock the frame down.
 #
-#   deploy/install.sh --board biuframe|pf1007l [--server URL] [--lan-adb] [--dry-run] [--remove-su]
+#   deploy/install.sh --board biuframe|pf1007l [--server URL] [--lan-adb] [--accel-axes MAP]
+#                     [--dry-run] [--remove-su]
 #
 # What it does, in order (each step says what it changes):
 #   1. checks: one adb device, root works, the board matches --board, the binary exists
@@ -35,10 +36,11 @@ SERVER="https://frames.nathancoleman.dev"
 DRY=0
 REMOVE_SU=0
 LAN_ADB=0
+ACCEL_AXES=""
 ADB="${ADB:-adb}"
 
 usage() {
-    sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -49,6 +51,7 @@ while [ $# -gt 0 ]; do
         --dry-run) DRY=1; shift ;;
         --remove-su) REMOVE_SU=1; shift ;;
         --lan-adb) LAN_ADB=1; shift ;;
+        --accel-axes) ACCEL_AXES="$2"; shift 2 ;;
         -h|--help) usage ;;
         *) echo "unknown argument: $1" >&2; usage ;;
     esac
@@ -79,7 +82,9 @@ case "$BOARD" in
     pf1007l)
         # Panel is 800x1280 portrait shown at 1280x800; the boot logo is rotated 90. Unverified.
         EXPECT='sun8i|astar|a33|pf1007'
-        FLAGS="--rotate 90 --fb /dev/graphics/fb0 --iface wlan0 --wifi-uid 1010 --accel-axes -y,-x"
+        # The accelerometer isn't mounted the same way on every unit: Frame1 needs -y,-x, Frame2
+        # x,-y. Check each new frame upright in landscape and portrait (AGENTS.md).
+        FLAGS="--rotate 90 --fb /dev/graphics/fb0 --iface wlan0 --wifi-uid 1010 --accel-axes ${ACCEL_AXES:--y,-x}"
         MODULE_GLOB='aic8800_fdrv.ko'
         ;;
     "") die "--board is required (biuframe or pf1007l). Identify the board in Settings > About first." ;;
