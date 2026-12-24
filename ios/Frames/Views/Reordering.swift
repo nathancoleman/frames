@@ -3,6 +3,11 @@ import UniformTypeIdentifiers
 
 /// Drag-to-reorder with live reflow: as a dragged item passes over another, the list moves under
 /// it; on drop the new order is saved (and put back if the server says no).
+///
+/// SwiftUI's `onDrag` runs when a press lifts an item, including a long press that opens the
+/// context menu instead, and nothing reports a drag that's cancelled. So an item only counts as
+/// dragged once a drop target sees it, and any way the drag can end clears it: a drop, leaving the
+/// list, or the list going away. Otherwise an item can stay dimmed for good.
 @MainActor
 @Observable
 final class ReorderSession {
@@ -10,16 +15,39 @@ final class ReorderSession {
     /// Bumped on pickup and drop, for haptics.
     private(set) var pickups = 0
     private(set) var drops = 0
+    @ObservationIgnored private var lifted: (id: String, commit: () async -> Void)?
     @ObservationIgnored private var commit: (() async -> Void)?
+    @ObservationIgnored private var seen = 0
 
-    func begin(_ id: String, commit: @escaping () async -> Void) {
-        if dragging != nil { finish() }
-        dragging = id
-        pickups += 1
-        self.commit = commit
+    /// An item was lifted; it may or may not turn into a drag.
+    func lift(_ id: String, commit: @escaping () async -> Void) {
+        finish()
+        lifted = (id, commit)
     }
 
+    /// A drop target saw the lifted item, so it's really being dragged.
+    func sawDrag() {
+        seen += 1
+        guard dragging == nil, let lifted else { return }
+        self.lifted = nil
+        dragging = lifted.id
+        commit = lifted.commit
+        pickups += 1
+    }
+
+    /// The drag left a drop target. Moving onto an item inside the list can look the same, so
+    /// it only ends the drag if no target sees it again soon after.
+    func left() {
+        let at = seen
+        Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            if seen == at { finish() }
+        }
+    }
+
+    /// The drag ended, however it ended: saves the order it left behind.
     func finish() {
+        lifted = nil
         guard dragging != nil else { return }
         dragging = nil
         drops += 1
@@ -35,11 +63,15 @@ private struct ReorderDropDelegate: DropDelegate {
     let move: (String, String) -> Void
 
     func dropEntered(info: DropInfo) {
+        session.sawDrag()
         guard let dragging = session.dragging, dragging != target else { return }
         withAnimation(.snappy) { move(dragging, target) }
     }
 
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        session.sawDrag()
+        return DropProposal(operation: .move)
+    }
 
     func performDrop(info: DropInfo) -> Bool {
         session.finish()
@@ -49,7 +81,13 @@ private struct ReorderDropDelegate: DropDelegate {
 
 private struct ReorderEndDelegate: DropDelegate {
     let session: ReorderSession
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func dropEntered(info: DropInfo) { session.sawDrag() }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        session.sawDrag()
+        return DropProposal(operation: .move)
+    }
+    /// Dragged off the list: a drop out there never reaches us.
+    func dropExited(info: DropInfo) { session.left() }
     func performDrop(info: DropInfo) -> Bool {
         session.finish()
         return true
@@ -67,7 +105,7 @@ extension View {
             .animation(.snappy, value: session.dragging)
             .onDrag {
                 guard enabled else { return NSItemProvider() }
-                session.begin(id, commit: begin())
+                session.lift(id, commit: begin())
                 return NSItemProvider(object: id as NSString)
             }
             .onDrop(of: [UTType.text], delegate: ReorderDropDelegate(target: id, session: session, move: move))
@@ -77,6 +115,7 @@ extension View {
     func reorderContainer(_ session: ReorderSession) -> some View {
         self
             .onDrop(of: [UTType.text], delegate: ReorderEndDelegate(session: session))
+            .onDisappear { session.finish() }
             .sensoryFeedback(.impact(weight: .medium), trigger: session.pickups)
             .sensoryFeedback(.impact(weight: .light), trigger: session.drops)
     }

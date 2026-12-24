@@ -152,3 +152,53 @@ final class ModelReorderTests: XCTestCase {
         XCTAssertEqual(StubURLProtocol.requests.first?.json?["action"] as? String, "next")
     }
 }
+
+@MainActor
+final class ReorderSessionTests: XCTestCase {
+    func testLiftAloneNeverDims() {
+        // A long press that opens the context menu lifts the item, but no drag follows.
+        let session = ReorderSession()
+        var saves = 0
+        session.lift("a") { saves += 1 }
+        XCTAssertNil(session.dragging)
+        session.lift("b") { saves += 1 }
+        XCTAssertNil(session.dragging)
+        XCTAssertEqual(session.pickups, 0)
+        XCTAssertEqual(saves, 0)
+    }
+
+    func testDragStartsWhenSeenAndDropSaves() async {
+        let session = ReorderSession()
+        let saved = expectation(description: "saved")
+        session.lift("a") { saved.fulfill() }
+        session.sawDrag()
+        XCTAssertEqual(session.dragging, "a")
+        XCTAssertEqual(session.pickups, 1)
+        session.finish()
+        XCTAssertNil(session.dragging)
+        XCTAssertEqual(session.drops, 1)
+        await fulfillment(of: [saved], timeout: 1)
+    }
+
+    func testNewLiftEndsAStuckDrag() {
+        let session = ReorderSession()
+        session.lift("a") {}
+        session.sawDrag()
+        session.lift("b") {}
+        XCTAssertNil(session.dragging, "a drag that was never dropped doesn't stay dimmed")
+    }
+
+    func testLeavingTheListEndsTheDragUnlessItComesBack() async throws {
+        let session = ReorderSession()
+        session.lift("a") {}
+        session.sawDrag()
+        session.left()
+        session.sawDrag() // entered an item inside the list
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(session.dragging, "a")
+
+        session.left()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertNil(session.dragging)
+    }
+}
