@@ -385,8 +385,17 @@ private struct FailedStep: View {
         } text: {
             Text(title).font(Theme.heading(.largeTitle))
             Text(flow.failure ?? "Something went wrong.")
+            if flow.canJoinManually, let hotspot = flow.code?.hotspot {
+                ManualJoinCard(ssid: hotspot.ssid, password: hotspot.passphrase)
+            }
         } footer: {
-            PrimaryButton(retryLabel) { Task { await flow.retry() } }
+            if flow.canJoinManually {
+                PrimaryButton("I've joined it") { Task { await flow.joinedManually() } }
+                Button("Try joining automatically again") { Task { await flow.retry() } }
+                    .font(.body.weight(.medium))
+            } else {
+                PrimaryButton(retryLabel) { Task { await flow.retry() } }
+            }
         }
     }
 
@@ -404,6 +413,38 @@ private struct FailedStep: View {
         case .join: "Try again"
         case .network: "Choose Wi-Fi again"
         }
+    }
+}
+
+/// The frame's Wi-Fi name and password, for joining it in Settings when the iPhone can't join
+/// it from the app.
+private struct ManualJoinCard: View {
+    let ssid: String
+    let password: String
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("In Settings › Wi-Fi, tap **\(ssid)** and enter this password:")
+            HStack {
+                Text(password)
+                    .font(.system(.title2, design: .monospaced).weight(.semibold))
+                    .textSelection(.enabled)
+                Spacer()
+                Button {
+                    UIPasteboard.general.string = password
+                    copied = true
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+                .sensoryFeedback(.success, trigger: copied)
+            }
+            Text("Then come back here.")
+                .foregroundStyle(Theme.secondary)
+        }
+        .padding(16)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

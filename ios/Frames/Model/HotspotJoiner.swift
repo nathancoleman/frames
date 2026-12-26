@@ -24,6 +24,9 @@ struct HotspotJoiner: HotspotJoining {
         // The Simulator can't join Wi-Fi. Point FRAMES_SETUP at a dev frame instead.
         return
         #else
+        // A configuration left from an earlier try (the frame makes a new password each time it
+        // starts) can stop this one from joining.
+        NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
         let config = NEHotspotConfiguration(ssid: ssid, passphrase: passphrase, isWEP: false)
         config.joinOnce = true
         do {

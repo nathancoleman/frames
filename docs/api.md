@@ -43,7 +43,7 @@ albumIds, current, model, screen, hasMotionSensor, showCaptions, showLocation, s
 | GET | `/api/frames` | | `{frames: [Frame]}` in the household's chosen order |
 | PUT | `/api/frames/order` | `{ids: [frameId...]}`: every frame, in the new order | `204`; `400` if the ids aren't exactly the household's frames |
 | GET | `/api/frames/{id}` | | `Frame` |
-| POST | `/api/frames/claim` | `{frameId, claimKey, name, orientation?}`. Without `orientation`, a new frame gets `auto` if it has a motion sensor, else `landscape`; a frame the household already has keeps its own | `201 Frame`; `404` frame hasn't checked in yet (retry); `401` wrong key; `409` claimed by another household; `429` after 5 wrong keys for that frame in an hour |
+| POST | `/api/frames/claim` | `{frameId, claimKey, name, orientation?}`. Without `orientation`, a new frame gets `auto` if it has a motion sensor, else `landscape`; a frame the household already has keeps its own, and keeps its name (`name` only names a new frame) | `201 Frame`; `404` frame hasn't checked in yet (retry); `401` wrong key; `409` claimed by another household; `429` after 5 wrong keys for that frame in an hour |
 | PATCH | `/api/frames/{id}` | any of `name, orientation, intervalSeconds (10–86400), nightOff, albumIds, showCaptions, showLocation, guestUploads, easyToSee, brightness (10–100)` | `Frame` |
 | DELETE | `/api/frames/{id}` | | `204`; the frame forgets its photos and shows its setup screen |
 | POST | `/api/frames/{id}/commands` | `{action: next\|previous\|show\|sleep\|wake\|pause\|play, photoId?}` | `202` |

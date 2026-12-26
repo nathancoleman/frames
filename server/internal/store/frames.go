@@ -421,8 +421,10 @@ func (s *Store) ClaimTarget(ctx context.Context, frameID string) (claimKeyHash, 
 	return claimKeyHash, hh.String, err
 }
 
-// Claim gives an unclaimed frame to a household, or renames a frame the
-// household already has. ErrConflict means another household has it. An empty
+// Claim gives an unclaimed frame to a household. Claiming a frame the household
+// already has (set up again, say on new Wi-Fi) keeps its name: the app sends its
+// default name before it knows which frame it is. ErrConflict means another
+// household has it. An empty
 // orientation means auto for a new frame with a motion sensor, landscape for
 // one without, and no change for a frame the household already has.
 func (s *Store) Claim(ctx context.Context, householdID, frameID, name, orientation string) (Frame, error) {
@@ -457,7 +459,7 @@ func (s *Store) Claim(ctx context.Context, householdID, frameID, name, orientati
 		}
 
 		if current.Valid {
-			_, err = tx.ExecContext(ctx, `UPDATE frames SET name = ?, orientation = ? WHERE id = ?`, name, orientation, frameID)
+			_, err = tx.ExecContext(ctx, `UPDATE frames SET orientation = ? WHERE id = ?`, orientation, frameID)
 		} else {
 			// A new frame goes last.
 			_, err = tx.ExecContext(ctx, `UPDATE frames SET household_id = ?, name = ?, orientation = ?,

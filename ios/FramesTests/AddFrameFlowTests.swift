@@ -138,6 +138,7 @@ final class AddFrameFlowTests: XCTestCase {
 
         var frame = Frame(id: "FRAMEAAAABBBB234", name: "Living room")
         frame.hasMotionSensor = true
+        frame.lastSeenAt = clock.now
         claimer.claimAnswers = [
             .failure(APIError.status(404, nil)),
             .failure(URLError(.notConnectedToInternet)), // phone still switching networks
@@ -170,6 +171,7 @@ final class AddFrameFlowTests: XCTestCase {
         var frame = Frame(id: "FRAMEAAAABBBB234", name: "Living room")
         frame.hasMotionSensor = true
         frame.orientation = .auto // what the server picks when the claim names no orientation
+        frame.lastSeenAt = clock.now
         claimer.claimAnswers = [.success(frame)]
         await flow.connect()
         XCTAssertNil(claimer.claims.first?.orientation, "the claim leaves orientation to the server")
@@ -184,7 +186,7 @@ final class AddFrameFlowTests: XCTestCase {
         await flow.scanned(qr)
         flow.selectedSSID = "Cafe" // open network: no password needed
         XCTAssertTrue(flow.canConnect)
-        claimer.claimAnswers = [.success(Frame(id: "FRAMEAAAABBBB234", name: "Living room"))]
+        claimer.claimAnswers = [.success(Frame(id: "FRAMEAAAABBBB234", name: "Living room", lastSeenAt: clock.now))]
         await flow.connect()
         XCTAssertEqual(setup.wifi.first?.password, "")
         let frame = await flow.finish()
@@ -279,6 +281,65 @@ final class AddFrameFlowTests: XCTestCase {
         XCTAssertEqual(flow.step, .scan)
         XCTAssertNotNil(flow.scanError)
         XCTAssertTrue(hotspot.joins.isEmpty)
+    }
+
+    /// A frame already in the household claims at once, even while it's still offline: wait for it
+    /// to check in on the new Wi-Fi before saying it's online.
+    func testSetUpAgainWaitsForTheFrameToCheckIn() async {
+        let flow = makeFlow()
+        flow.begin()
+        await flow.scanned(qr)
+        flow.selectedSSID = "Cafe"
+        let stale = Frame(id: "FRAMEAAAABBBB234", name: "Kitchen", lastSeenAt: clock.now.addingTimeInterval(-3_600))
+        let fresh = Frame(id: "FRAMEAAAABBBB234", name: "Kitchen", lastSeenAt: clock.now.addingTimeInterval(20))
+        claimer.claimAnswers = [.success(stale), .success(stale), .success(fresh)]
+        await flow.connect()
+        XCTAssertEqual(claimer.claims.count, 3)
+        XCTAssertEqual(flow.step, .name)
+        XCTAssertEqual(flow.name, "Kitchen")
+    }
+
+    func testSetUpAgainTimesOutWhenTheFrameNeverChecksIn() async {
+        let flow = makeFlow()
+        flow.begin()
+        await flow.scanned(qr)
+        flow.selectedSSID = "Cafe"
+        claimer.claimAnswers = [.success(Frame(id: "FRAMEAAAABBBB234", name: "Kitchen", lastSeenAt: clock.now.addingTimeInterval(-3_600)))]
+        setup.statusResult = .success(SetupStatus(mode: "setup", lastError: "Joined Cafe, but couldn't reach the internet."))
+        await flow.connect()
+        XCTAssertEqual(flow.step, .failed)
+        XCTAssertEqual(flow.retryPoint, .network)
+        XCTAssertTrue(flow.failure?.contains("couldn't reach the internet") == true)
+    }
+
+    func testAutomaticJoinFailsSoJoinInSettings() async {
+        hotspot.joinError = HotspotError.failed
+        let flow = makeFlow()
+        flow.begin()
+        await flow.scanned(qr)
+        XCTAssertEqual(flow.step, .failed)
+        XCTAssertTrue(flow.canJoinManually)
+
+        // Joined Frame-7Q2C in Settings.
+        await flow.joinedManually()
+        XCTAssertEqual(flow.step, .chooseNetwork)
+        XCTAssertFalse(flow.canJoinManually)
+        flow.selectedSSID = "Cafe"
+        claimer.claimAnswers = [.success(Frame(id: "FRAMEAAAABBBB234", name: "Living room", lastSeenAt: clock.now))]
+        await flow.connect()
+        XCTAssertEqual(setup.wifi.first?.ssid, "Cafe")
+        XCTAssertEqual(flow.step, .name)
+    }
+
+    func testJoinedInSettingsButFrameDoesNotAnswer() async {
+        hotspot.joinError = HotspotError.failed
+        let flow = makeFlow()
+        flow.begin()
+        await flow.scanned(qr)
+        setup.networkFailures = 100
+        await flow.joinedManually()
+        XCTAssertEqual(flow.step, .failed)
+        XCTAssertTrue(flow.canJoinManually, "still offers Settings")
     }
 
     func testHotspotDeclinedOffersRetry() async {

@@ -348,8 +348,14 @@ func TestClaimFlow(t *testing.T) {
 	assert.True(t, st.Claimed)
 	assert.Equal(t, "Kitchen", st.Name)
 
-	// Claiming again from the same household is fine.
-	assert.Equal(t, http.StatusCreated, claim(u, f.claimKey).status)
+	// Claiming again from the same household is fine, and keeps the frame's name: the app sends
+	// its default name when a frame is set up again on new Wi-Fi.
+	r = h.do("POST", "/api/frames/claim", u.auth, map[string]string{
+		"frameId": f.id, "claimKey": f.claimKey, "name": "Living room"})
+	require.Equal(t, http.StatusCreated, r.status)
+	r.decode(t, &fr)
+	assert.Equal(t, "Kitchen", fr.Name)
+	assert.Equal(t, "portrait", fr.Orientation)
 
 	// Another household gets 409 with the right key.
 	stranger := h.stranger()

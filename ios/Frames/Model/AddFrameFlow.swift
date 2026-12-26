@@ -42,6 +42,7 @@ final class AddFrameFlow {
     enum RetryPoint: Equatable { case scan, join, network }
 
     static let defaultName = "Living room"
+    static let clockSlack: TimeInterval = 60
 
     private(set) var step: Step = .intro
     private(set) var code: SetupCode?
@@ -52,6 +53,8 @@ final class AddFrameFlow {
     private(set) var frame: Frame?
     private(set) var isSaving = false
     private(set) var saveError: String?
+    /// The automatic join failed: offer to join the frame's Wi-Fi in Settings.
+    private(set) var canJoinManually = false
 
     var selectedSSID: String?
     var usesOtherNetwork = false
@@ -170,6 +173,9 @@ final class AddFrameFlow {
             step = .chooseNetwork
         } catch is CancellationError {
             return
+        } catch HotspotError.failed {
+            fail("Your iPhone couldn't join the frame's Wi-Fi by itself. Join it in Settings instead, then come back.", retry: .join)
+            canJoinManually = true
         } catch let error as HotspotError {
             fail(error.errorDescription ?? "", retry: .join)
         } catch {
@@ -191,7 +197,10 @@ final class AddFrameFlow {
         }
         await leaveHotspot()
 
-        if await pollClaim(code, timeout: claimTimeout) == .timedOut, !stopped {
+        // A frame the household already has claims at once, online or not, so wait for it to
+        // check in after the Wi-Fi was sent. The slack allows for the phone's clock being ahead.
+        let sent = clock.now().addingTimeInterval(-Self.clockSlack)
+        if await pollClaim(code, timeout: claimTimeout, seenSince: sent) == .timedOut, !stopped {
             await diagnose(ssid: ssid)
         }
     }
@@ -200,15 +209,19 @@ final class AddFrameFlow {
 
     /// Asks the server to claim the frame until it answers, giving up after `timeout`. 404 means
     /// the frame isn't online yet; network errors mean the iPhone is still switching Wi-Fi.
-    private func pollClaim(_ code: SetupCode, timeout: TimeInterval) async -> ClaimOutcome {
+    private func pollClaim(_ code: SetupCode, timeout: TimeInterval, seenSince: Date? = nil) async -> ClaimOutcome {
         let deadline = clock.now().addingTimeInterval(timeout)
         let claim = ClaimRequest(frameId: code.frameId, claimKey: code.claimKey,
                                  name: cleanName.isEmpty ? Self.defaultName : cleanName, orientation: nil)
         while !stopped {
             do {
                 let frame = try await api.claimFrame(claim)
-                claimed(frame)
-                return .claimed
+                if let seenSince, (frame.lastSeenAt ?? .distantPast) < seenSince {
+                    // Ours already, but it hasn't come online on the new Wi-Fi yet.
+                } else {
+                    claimed(frame)
+                    return .claimed
+                }
             } catch APIError.status(401, _) {
                 fail("The frame didn't accept its key. Scan the code on its screen again.", retry: .scan)
                 return .failed
@@ -248,8 +261,29 @@ final class AddFrameFlow {
         }
     }
 
+    /// The person joined the frame's Wi-Fi in Settings: carry on from there.
+    func joinedManually() async {
+        guard let code, code.hotspot != nil else { return }
+        step = .joining
+        failure = nil
+        canJoinManually = false
+        let setup = self.setup ?? makeSetupClient(code)
+        self.setup = setup
+        do {
+            networks = try await loadNetworks(setup)
+            if stopped { return }
+            step = .chooseNetwork
+        } catch is CancellationError {
+            return
+        } catch {
+            fail("The frame didn't answer. Check that Settings › Wi-Fi shows “\(code.hotspot?.ssid ?? "the frame")” as connected, then try again.", retry: .join)
+            canJoinManually = true
+        }
+    }
+
     func retry() async {
         failure = nil
+        canJoinManually = false
         switch retryPoint {
         case .scan:
             await leaveHotspot()
