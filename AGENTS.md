@@ -48,9 +48,10 @@ hardware.
 - **Wi-Fi permissions:** the system `wpa_supplicant`/`hostapd` drop to uid 1010 (`wifi`). Hence
   `--wifi-uid 1010`, a `0711` data dir, and config files and reply sockets owned by `wifi`.
   Without these they fail with exit 255, or SCAN/ATTACH time out.
-- **No hotspot:** `hostapd` (AP mode) fails on the AIC8800, so phone-based Wi-Fi setup over the
-  frame's hotspot doesn't work on this board. Seed `/data/frames/wifi.json`
-  (`{"ssid","password"}`; the password may be plaintext or a 64-hex PSK) over adb instead.
+- **Hotspot setup works** (once the Wi-Fi permissions above are right): the phone app sets Wi-Fi
+  over the frame's hotspot, including after the on-screen reset (hold 10 s, tap the right half).
+  Over adb you can also seed `/data/frames/wifi.json` (`{"ssid","password"}`; the password may be
+  plaintext or a 64-hex PSK) and reboot.
 - **Accelerometer:** the sensor isn't mounted the same way on every unit. Frame1 needs
   `--accel-axes -y,-x` (the installer's default), Frame2 `x,-y`. Check each new frame upright in
   landscape and in portrait; pass `--accel-axes` to `install.sh`, or edit `AGENT_FLAGS` in
