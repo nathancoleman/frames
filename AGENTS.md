@@ -11,7 +11,7 @@ the hardware lessons that the code alone won't tell you.
 - Tests: see the README's Tests section (`server`, `agent`, and the iOS `Frames` scheme; run
   `xcodegen` after adding iOS files).
 - Frames update themselves: commit, then `agent/deploy/release.sh` builds, signs with
-  `~/.config/frames/update-key` and puts the build on the server. Frames check about every 6 hours
+  `~/.config/frames/update-key` and puts the build on the server. Frames check about every hour
   and install when asleep or between 3 and 4 AM; `boot.sh` goes back to `frame-agent.prev` if a
   new build keeps failing. The key's public half is `agent/internal/update/key.go`: never replace
   it casually, because frames only trust builds signed with its private half. A frame running a

@@ -16,8 +16,8 @@ var build = "0"
 
 func buildNumber() int { n, _ := strconv.Atoi(build); return n }
 
-// selfUpdate checks the server for a newer signed build 10 minutes after start and every 6
-// hours. A build that verifies is staged next to the binary and installed when quiet() says
+// selfUpdate checks the server for a newer signed build 10 minutes after start and every
+// hour. A build that verifies is staged next to the binary and installed when quiet() says
 // nobody's watching: the old binary is kept as .prev (boot.sh goes back to it if the new one
 // keeps crashing) and the agent stops, for boot.sh to start the new one.
 func selfUpdate(ctx context.Context, c *api.Client, quiet func() bool, restart func(), logf func(string, ...any)) {
@@ -41,7 +41,7 @@ func selfUpdate(ctx context.Context, c *api.Client, quiet func() bool, restart f
 			return
 		case <-time.After(wait):
 		}
-		wait = 6 * time.Hour
+		wait = time.Hour
 		rel, err := c.CheckUpdate(ctx, have)
 		if err != nil {
 			logf("update: %v", err)
