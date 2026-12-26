@@ -509,7 +509,7 @@ func (l *Linux) Join(ctx context.Context, ssid, password string) error {
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%w: no address from the router", ErrNoInternet)
+			return ErrNoAddress
 		case <-time.After(500 * time.Millisecond):
 		}
 	}

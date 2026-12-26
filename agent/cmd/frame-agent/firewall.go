@@ -23,7 +23,7 @@ func followServer(ctx context.Context, host, dataDir string, logf func(string, .
 	if _, err := os.Stat(script); err != nil {
 		return nil // not installed with the firewall (dev runs, the TV)
 	}
-	ips, err := netx.Resolver().LookupIP(ctx, "ip4", host)
+	ips, err := netx.LookupIP(ctx, "ip4", host)
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", host, err)
 	}

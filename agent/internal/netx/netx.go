@@ -43,13 +43,27 @@ func SetFallback(addrs []string) {
 	}
 }
 
-func current() []string {
+// candidates is every server worth asking, the lease's first: a router whose DNS doesn't
+// answer is common, and phones hide it by resolving without the router.
+func candidates() []string {
 	mu.RLock()
 	defer mu.RUnlock()
-	if len(servers) > 0 {
-		return append([]string(nil), servers...)
+	list := append([]string(nil), servers...)
+	for _, f := range fallback {
+		if !contains(list, f) {
+			list = append(list, f)
+		}
 	}
-	return append([]string(nil), fallback...)
+	return list
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 var hasResolvConf = func() bool {
@@ -57,30 +71,82 @@ var hasResolvConf = func() bool {
 	return err == nil
 }()
 
-// Resolver uses our servers when we have them, else the system's.
+// perServer is how long one DNS server gets before the next is asked.
+var perServer = 4 * time.Second
+
+// Resolver asks the first of our servers, else the system's. Prefer LookupIP, which moves on
+// to the next server when one doesn't answer.
 func Resolver() *net.Resolver {
-	list := current()
+	list := candidates()
 	if len(list) == 0 && hasResolvConf {
 		return net.DefaultResolver
 	}
 	if len(list) == 0 {
 		list = []string{"1.1.1.1:53"}
 	}
+	return one(list[0])
+}
+
+// one resolves with a single server. (Trying servers in turn inside Dial doesn't work: a UDP
+// "dial" always succeeds, so only the first would ever be asked.)
+func one(server string) *net.Resolver {
 	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 		var d net.Dialer
-		var err error
-		for _, s := range list {
-			var c net.Conn
-			if c, err = d.DialContext(ctx, network, s); err == nil {
-				return c, nil
-			}
-		}
-		return nil, err
+		return d.DialContext(ctx, network, server)
 	}}
 }
 
-// Dial dials with Resolver.
+// LookupIP resolves host, asking each server in turn until one answers.
+func LookupIP(ctx context.Context, network, host string) ([]net.IP, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		return []net.IP{ip}, nil
+	}
+	list := candidates()
+	if len(list) == 0 && hasResolvConf {
+		return net.DefaultResolver.LookupIP(ctx, network, host)
+	}
+	if len(list) == 0 {
+		list = []string{"1.1.1.1:53"}
+	}
+	var err error
+	for _, s := range list {
+		c, cancel := context.WithTimeout(ctx, perServer)
+		var ips []net.IP
+		ips, err = one(s).LookupIP(c, network, host)
+		cancel()
+		if err == nil && len(ips) > 0 {
+			return ips, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	return nil, err
+}
+
+// Dial resolves with LookupIP, then dials each address until one connects.
 func Dial(ctx context.Context, network, addr string) (net.Conn, error) {
-	d := net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second, Resolver: Resolver()}
-	return d.DialContext(ctx, network, addr)
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	family := "ip"
+	switch network {
+	case "tcp4", "udp4":
+		family = "ip4"
+	case "tcp6", "udp6":
+		family = "ip6"
+	}
+	ips, err := LookupIP(ctx, family, host)
+	if err != nil {
+		return nil, err
+	}
+	d := net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	for _, ip := range ips {
+		var c net.Conn
+		if c, err = d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port)); err == nil {
+			return c, nil
+		}
+	}
+	return nil, err
 }

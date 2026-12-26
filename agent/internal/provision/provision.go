@@ -193,7 +193,7 @@ func (m *Machine) join(ctx context.Context, c store.WiFiCreds) error {
 	}
 	if err := m.checkInternet(ctx); err != nil {
 		m.logf("joined %q but the server is unreachable: %v", c.SSID, err)
-		return fmt.Errorf("%w: %v", wifi.ErrNoInternet, err)
+		return fmt.Errorf("%w: %w", wifi.ErrNoInternet, err)
 	}
 	return nil
 }
@@ -205,6 +205,8 @@ func describe(ssid string, err error) string {
 		return fmt.Sprintf("Wrong password for %s.", ssid)
 	case errors.Is(err, wifi.ErrNotFound):
 		return fmt.Sprintf("Couldn't find %s. The frame only sees 2.4 GHz networks.", ssid)
+	case errors.Is(err, wifi.ErrNoAddress):
+		return fmt.Sprintf("Joined %s, but the router didn't give the frame an address. Try it closer to the router.", ssid)
 	case errors.Is(err, wifi.ErrNoInternet):
 		return fmt.Sprintf("Joined %s, but couldn't reach the internet.", ssid)
 	}

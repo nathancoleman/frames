@@ -108,6 +108,7 @@ func TestJoinFailureBackToSetup(t *testing.T) {
 		"wrong password": {"fail", nil, "Wrong password for fail."},
 		"not found":      {"Nowhere", nil, "Couldn't find Nowhere"},
 		"no internet":    {"Coleman Home", errors.New("dial tcp: i/o timeout"), "couldn't reach the internet"},
+		"no address":     {"Coleman Home", wifi.ErrNoAddress, "didn't give the frame an address"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

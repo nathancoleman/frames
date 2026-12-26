@@ -21,6 +21,7 @@ var (
 	ErrWrongPassword = errors.New("wrong password")
 	ErrNotFound      = errors.New("network not found")
 	ErrNoInternet    = errors.New("joined, but no internet")
+	ErrNoAddress     = errors.New("joined, but the router gave no address")
 )
 
 type WiFi interface {
@@ -28,7 +29,7 @@ type WiFi interface {
 	// hotspot is up.
 	Scan() ([]Network, error)
 	// Join saves the network as the only one and connects, returning once the frame has an
-	// address or the attempt failed (ErrWrongPassword, ErrNotFound, ErrNoInternet, other).
+	// address or the attempt failed (ErrWrongPassword, ErrNotFound, ErrNoAddress, ErrNoInternet, other).
 	Join(ctx context.Context, ssid, password string) error
 	StartHotspot(ssid, passphrase string) error
 	// StopHotspot puts the radio back in client mode, where it rejoins the saved network.
