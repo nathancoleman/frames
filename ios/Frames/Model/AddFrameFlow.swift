@@ -167,6 +167,7 @@ final class AddFrameFlow {
             try await hotspot.join(ssid: hotspotInfo.ssid, passphrase: hotspotInfo.passphrase)
             onHotspot = true
             if stopped { await leaveHotspot(); return }
+            let setup = try await learnFrame(setup)
             networks = try await loadNetworks(setup)
             if stopped { await leaveHotspot(); return }
             if let selectedSSID, !networks.contains(where: { $0.ssid == selectedSSID }) { self.selectedSSID = nil }
@@ -267,9 +268,8 @@ final class AddFrameFlow {
         step = .joining
         failure = nil
         canJoinManually = false
-        let setup = self.setup ?? makeSetupClient(code)
-        self.setup = setup
         do {
+            let setup = try await learnFrame(self.setup ?? makeSetupClient(code))
             networks = try await loadNetworks(setup)
             if stopped { return }
             step = .chooseNetwork
@@ -361,6 +361,31 @@ final class AddFrameFlow {
         return best.values.sorted {
             $0.signal != $1.signal ? $0.signal > $1.signal : $0.ssid.localizedStandardCompare($1.ssid) == .orderedAscending
         }
+    }
+
+    /// A Wi-Fi code doesn't say which frame it is: ask the frame, then talk to it with its key.
+    private func learnFrame(_ setup: any FrameSetupClienting) async throws -> any FrameSetupClienting {
+        guard let code, !code.knowsFrame else {
+            self.setup = setup
+            return setup
+        }
+        var lastError: Error = APIError.invalidResponse
+        for attempt in 0..<8 {
+            do {
+                let keys = try await setup.frameKeys()
+                guard SetupCode.isBase32(keys.frameId, length: SetupCode.frameIdLength),
+                      SetupCode.isBase32(keys.claimKey, length: SetupCode.claimKeyLength) else { throw APIError.invalidResponse }
+                let known = SetupCode(frameId: keys.frameId, claimKey: keys.claimKey, hotspot: code.hotspot)
+                self.code = known
+                let keyed = makeSetupClient(known)
+                self.setup = keyed
+                return keyed
+            } catch {
+                lastError = error
+                if attempt < 7 { try await clock.sleep(.seconds(1)) }
+            }
+        }
+        throw lastError
     }
 
     /// The frame's web server can take a moment to answer after the iPhone joins its hotspot.

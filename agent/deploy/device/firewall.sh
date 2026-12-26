@@ -40,6 +40,7 @@ $IPT -A frames_in -i lo -j ACCEPT
 $IPT -A frames_in -m state --state ESTABLISHED,RELATED -j ACCEPT
 $IPT -A frames_in -p udp --sport 67 --dport 68 -j ACCEPT   # DHCP offers to our client
 $IPT -A frames_in -s $HOTSPOT -p tcp --dport 8080 -j ACCEPT  # setup API
+$IPT -A frames_in -s $HOTSPOT -p tcp --dport 80 -j ACCEPT    # setup page (phones with no app)
 $IPT -A frames_in -p udp --dport 67 -j ACCEPT              # phones asking our DHCP server (from 0.0.0.0)
 $IPT -A frames_in -s $HOTSPOT -p udp --dport 53 -j ACCEPT  # our DNS responder
 # Opt-in (LAN_ADB=1 in frame-agent.conf): allow adb on 5555 from private ranges only, so you can

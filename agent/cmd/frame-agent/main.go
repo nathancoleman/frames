@@ -79,6 +79,7 @@ func main() {
 		country     = flag.String("country", "US", "Wi-Fi regulatory country")
 		channel     = flag.Int("channel", 6, "hotspot channel (2.4 GHz)")
 		setupAddr   = flag.String("setup-addr", "", "setup API address (default :8080; 127.0.0.1:8080 with --dev)")
+		portalAddr  = flag.String("portal-addr", "", "no-app setup page address (default :80; 127.0.0.1:8081 with --dev)")
 		ntp         = flag.Bool("ntp", true, "set the clock by SNTP before talking to the server (Linux only)")
 		ntpServers  = flag.String("ntp-servers", "0.pool.ntp.org,1.pool.ntp.org,2.pool.ntp.org", "SNTP servers; the median offset wins")
 		dnsFallback = flag.String("dns", "1.1.1.1,8.8.8.8", "DNS servers if the DHCP lease gives none")
@@ -183,6 +184,9 @@ func main() {
 		if *setupAddr == "" {
 			*setupAddr = "127.0.0.1:8080"
 		}
+		if *portalAddr == "" {
+			*portalAddr = "127.0.0.1:8081"
+		}
 	} else {
 		model = sysinfo.Model()
 		fb, err := display.OpenFramebuffer(*fbPath, rot, logf)
@@ -265,6 +269,12 @@ func main() {
 		if *setupAddr == "" {
 			*setupAddr = ":8080"
 		}
+		if *portalAddr == "" {
+			*portalAddr = ":80"
+		}
+		if isLinux && !*tv {
+			openPortal(logf)
+		}
 		if *ntp && isLinux {
 			servers := strings.Split(*ntpServers, ",")
 			syncTime = func(ctx context.Context) error {
@@ -315,7 +325,7 @@ func main() {
 		Identity: id, Store: st, Cache: cache, Display: disp, Contacts: contacts, Motion: sensor,
 		Prov: prov, API: client, Events: events.Open(filepath.Join(*dataDir, "events.json"), 200),
 		Model: model, Version: version, Loc: loc, Shuffle: *shuffle, PortraitRotation: pRot,
-		Crossfade: *crossfade, SetupAddr: *setupAddr, HotspotSSID: id.HotspotSSID(), HotspotPass: hotspotPass,
+		Crossfade: *crossfade, SetupAddr: *setupAddr, PortalAddr: *portalAddr, HotspotSSID: id.HotspotSSID(), HotspotPass: hotspotPass,
 		SyncTime: syncTime, TV: *tv, Logf: logf,
 	})
 	if isLinux && !*dev && !*tv {

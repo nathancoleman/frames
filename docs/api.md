@@ -110,14 +110,38 @@ The server sends push notifications for `touched` and `moved` (at most one per f
 per kind) and when a frame goes offline. Each user can switch those off (`PATCH /api/me`
 `{notify: {touched, moved, offline}}`).
 
-## 3. App ⇄ frame (setup only, over the frame's hotspot)
+## 3. Phone ⇄ frame (setup only, over the frame's hotspot)
 
-The frame shows a QR code with
-`frames://setup?id=<frameId>&ssid=<hotspot ssid>&pass=<hotspot WPA2 passphrase>&key=<claimKey>`.
+In setup the frame shows a standard Wi-Fi QR code, `WIFI:T:WPA;S:<hotspot ssid>;P:<hotspot WPA2
+passphrase>;;` (`\ ; , : "` escaped with `\`). The passphrase is new each time the frame starts.
 A frame that is already online but was removed from its household shows
 `frames://setup?id=<frameId>&key=<claimKey>` (no hotspot): the app skips the Wi-Fi steps and claims it directly.
-The app joins the hotspot (`NEHotspotConfiguration`), then calls `http://192.168.43.1:8080` with
-header `X-Claim-Key: <claimKey>`:
+Older frames showed `frames://setup?id=<frameId>&ssid=<hotspot ssid>&pass=<passphrase>&key=<claimKey>`;
+the app still reads it.
+
+The hotspot's DNS answers every name with the frame (192.168.43.1).
+
+**Without the app.** A phone's camera joins the hotspot from the code. Its captive-network check
+(Apple's `hotspot-detect.html`, Android's `generate_204`) reaches the frame on port 80 and gets the
+setup page instead, so the phone opens it. The page lists networks, takes the password and sends
+it. It needs no claim key, because only someone who can see the frame's screen can join the hotspot.
+The page uses:
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/portal/networks` | | `{networks: [{ssid, signal 0–4, secure}]}` |
+| GET | `/portal/status` | | `{mode, lastError}` |
+| POST | `/portal/wifi` | `{ssid, password}` | `202`, then as `POST /setup/v1/wifi` |
+| GET | `/portal/frame` | | `{frameId, claimKey}`, for the app |
+| GET | anything else | | the setup page (HTML) |
+
+A frame set up this way and already in a household goes back to it. A new one shows its
+`frames://setup?id=…&key=…` code once it's online, for the app to claim it.
+
+**With the app.** The app scans the same code and joins the hotspot (`NEHotspotConfiguration`, or
+by hand in Settings if that fails). It reads `frameId` and `claimKey` from `GET
+http://192.168.43.1/portal/frame`, then calls `http://192.168.43.1:8080` with header
+`X-Claim-Key: <claimKey>`:
 
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
@@ -126,8 +150,10 @@ header `X-Claim-Key: <claimKey>`:
 | POST | `/setup/v1/wifi` | `{ssid, password}` | `202`; ~1.5 s later the frame drops the hotspot and joins |
 | GET | `/setup/v1/status` | | `{mode: setup\|connecting\|online, lastError}` |
 
-After `POST /setup/v1/wifi` the app leaves the hotspot and polls `POST /api/frames/claim` (404 =
-not online yet) for up to 90 s. If the frame never shows up, the app rejoins the hotspot and reads
+After `POST /setup/v1/wifi`, the app leaves the hotspot. It then polls `POST /api/frames/claim`
+for up to 90 s (404 means the frame isn't online yet). A frame the household already has claims
+straight away, so for one of those the app also waits until the frame's `lastSeenAt` is after the
+Wi-Fi was sent. If the frame never shows up, the app rejoins the hotspot and reads
 `/setup/v1/status` for the error.
 
 ## 4. Guests

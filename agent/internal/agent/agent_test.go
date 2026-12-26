@@ -562,3 +562,15 @@ func (c eagerClock) AfterFunc(d time.Duration, f func()) clock.Timer {
 	}
 	return c.Real.AfterFunc(d, f)
 }
+
+func TestWiFiCode(t *testing.T) {
+	cases := map[[2]string]string{
+		{"Frame-OAUT", "abcd2345"}: "WIFI:T:WPA;S:Frame-OAUT;P:abcd2345;;",
+		{`a;b,c:d"e\f`, "p;w"}:     `WIFI:T:WPA;S:a\;b\,c\:d\"e\\f;P:p\;w;;`,
+	}
+	for in, want := range cases {
+		if got := WiFiCode(in[0], in[1]); got != want {
+			t.Errorf("WiFiCode(%q, %q) = %q, want %q", in[0], in[1], got, want)
+		}
+	}
+}

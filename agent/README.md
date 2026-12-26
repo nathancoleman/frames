@@ -52,7 +52,8 @@ downloads and provisioning report to it over channels.
 - **Setup:**
   1. Scan first, because the radio can't scan in AP mode.
   2. Start hotspot `Frame-XXXX` with a new random 8-character passphrase each boot.
-  3. Show the QR code `frames://setup?id=…&ssid=…&pass=…&key=…` and serve the setup API.
+  3. Show a Wi-Fi QR code for the hotspot (`WIFI:T:WPA;S:…;P:…;;`). Serve the setup API on 8080
+     and, on 80, the setup page that phones with no app open from it (docs/api.md section 3).
   4. When the phone first makes a request, show "Phone connected. Choose Wi-Fi on your phone."
   5. After `POST /setup/v1/wifi`, show "Joining <ssid>…", drop the hotspot 1.5 s later and join.
   6. If the join fails, go back to the hotspot and show the error under the QR code. The error says

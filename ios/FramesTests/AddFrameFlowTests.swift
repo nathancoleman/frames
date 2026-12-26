@@ -36,6 +36,14 @@ final class FakeSetup: FrameSetupClienting, @unchecked Sendable {
     var statusResult: Result<SetupStatus, Error> = .success(SetupStatus(mode: "setup", lastError: nil))
     private(set) var wifi: [(ssid: String, password: String)] = []
 
+    var keys = FrameKeys(frameId: "FRAMEAAAABBBB234", claimKey: "CLAIMKEYAAAABBBBCCCCDDDD23")
+    private(set) var keyRequests = 0
+
+    func frameKeys() async throws -> FrameKeys {
+        keyRequests += 1
+        return keys
+    }
+
     func info() async throws -> SetupInfo { SetupInfo(frameId: "FRAMEAAAABBBB234") }
 
     func networks() async throws -> [SetupNetwork] {
@@ -342,6 +350,35 @@ final class AddFrameFlowTests: XCTestCase {
         XCTAssertTrue(flow.canJoinManually, "still offers Settings")
     }
 
+    /// Today's frames show a plain Wi-Fi code: the app joins, then asks the frame who it is.
+    func testWiFiCodeLearnsTheFrameAfterJoining() async {
+        let flow = makeFlow()
+        flow.begin()
+        let ok = await flow.scanned("WIFI:T:WPA;S:Frame-7Q2C;P:abcd2345;;")
+        XCTAssertTrue(ok)
+        XCTAssertEqual(hotspot.joins, ["Frame-7Q2C"])
+        XCTAssertEqual(setup.keyRequests, 1)
+        XCTAssertEqual(flow.code?.frameId, "FRAMEAAAABBBB234")
+        XCTAssertEqual(flow.code?.claimKey, "CLAIMKEYAAAABBBBCCCCDDDD23")
+        XCTAssertEqual(flow.step, .chooseNetwork)
+
+        flow.selectedSSID = "Cafe"
+        claimer.claimAnswers = [.success(Frame(id: "FRAMEAAAABBBB234", name: "Living room", lastSeenAt: clock.now))]
+        await flow.connect()
+        XCTAssertEqual(claimer.claims.first?.frameId, "FRAMEAAAABBBB234")
+        XCTAssertEqual(claimer.claims.first?.claimKey, "CLAIMKEYAAAABBBBCCCCDDDD23")
+        XCTAssertEqual(flow.step, .name)
+    }
+
+    func testWiFiCodeFromSomethingThatIsNotAFrame() async {
+        setup.keys = FrameKeys(frameId: "nope", claimKey: "nope")
+        let flow = makeFlow()
+        flow.begin()
+        await flow.scanned("WIFI:T:WPA;S:Frame-7Q2C;P:abcd2345;;")
+        XCTAssertEqual(flow.step, .failed)
+        XCTAssertEqual(flow.retryPoint, .join)
+    }
+
     func testHotspotDeclinedOffersRetry() async {
         hotspot.joinError = HotspotError.cancelled
         let flow = makeFlow()
@@ -424,6 +461,19 @@ final class SetupCodeTests: XCTestCase {
         let code = try SetupCode("frames://setup?id=\(id)&ssid=Frame-7Q2C&pass=abc%20def%26g&key=\(key)")
         XCTAssertEqual(code, SetupCode(frameId: id, ssid: "Frame-7Q2C", passphrase: "abc def&g", claimKey: key))
         XCTAssertEqual(code.hotspot, SetupCode.Hotspot(ssid: "Frame-7Q2C", passphrase: "abc def&g"))
+    }
+
+    func testParsesWiFiCode() throws {
+        let code = try SetupCode("WIFI:T:WPA;S:Frame-7Q2C;P:ab\\;c\\:d\\\\e;;")
+        XCTAssertFalse(code.knowsFrame)
+        XCTAssertEqual(code.hotspot, SetupCode.Hotspot(ssid: "Frame-7Q2C", passphrase: "ab;c:d\\e"))
+        XCTAssertEqual(try SetupCode("wifi:S:Frame-ABCD;T:WPA;P:abcd2345;;").hotspot?.ssid, "Frame-ABCD", "any order and case")
+    }
+
+    func testRejectsOtherNetworksWiFiCodes() {
+        for text in ["WIFI:T:WPA;S:Coleman Home;P:hunter2hunter2;;", "WIFI:T:nopass;S:Frame-7Q2C;;", "WIFI:;;"] {
+            XCTAssertThrowsError(try SetupCode(text), text)
+        }
     }
 
     func testParsesCodeWithoutHotspot() throws {

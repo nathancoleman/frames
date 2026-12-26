@@ -51,7 +51,10 @@ type Config struct {
 	PortraitRotation geom.Rotation
 	Crossfade        bool
 	// SetupAddr is where the setup API listens while in setup (":8080").
-	SetupAddr   string
+	SetupAddr string
+	// PortalAddr is where the no-app setup page listens while in setup (":80", where phones'
+	// captive-network checks land).
+	PortalAddr  string
 	HotspotSSID string
 	HotspotPass string
 	// SyncTime sets the clock before talking TLS; nil skips it.
@@ -95,6 +98,7 @@ type Agent struct {
 	prov       provision.Status
 	pollCancel context.CancelFunc
 	setupSrv   *http.Server
+	portalSrv  *http.Server
 	claimed    *bool
 	state      *api.State
 	lastAwake  *bool
@@ -277,12 +281,28 @@ func (a *Agent) startSetupServer() {
 	a.setupSrv = &http.Server{Handler: setupapi.Handler(a.cfg.Identity.ClaimKey, info, a.cfg.Prov), ReadHeaderTimeout: 10 * time.Second}
 	go a.setupSrv.Serve(ln)
 	a.logf("setup API on %s", ln.Addr())
+
+	if a.cfg.PortalAddr == "" {
+		return
+	}
+	pln, err := net.Listen("tcp", a.cfg.PortalAddr)
+	if err != nil {
+		a.logf("setup page: %v", err)
+		return
+	}
+	a.portalSrv = &http.Server{Handler: setupapi.Portal(a.cfg.Identity.ClaimKey, info, a.cfg.Prov), ReadHeaderTimeout: 10 * time.Second}
+	go a.portalSrv.Serve(pln)
+	a.logf("setup page on %s", pln.Addr())
 }
 
 func (a *Agent) stopSetupServer() {
 	if a.setupSrv != nil {
 		a.setupSrv.Close()
 		a.setupSrv = nil
+	}
+	if a.portalSrv != nil {
+		a.portalSrv.Close()
+		a.portalSrv = nil
 	}
 }
 
@@ -923,21 +943,21 @@ func (a *Agent) setScreen(s string) {
 	}
 }
 
+// setupQR is the code on the setup screen. With the hotspot up it's a standard Wi-Fi code: any
+// phone's camera joins the hotspot and the setup page opens (setupapi.Portal), and the Frames
+// app scans it too, then reads the frame's id and claim key from the page. Online but unclaimed,
+// it's frames://setup?id=…&key=… for the app to claim the frame directly.
 func (a *Agent) setupQR(withHotspot bool) string {
-	v := url.Values{}
-	v.Set("id", a.cfg.Identity.FrameID)
 	if withHotspot {
-		v.Set("ssid", a.cfg.HotspotSSID)
-		v.Set("pass", a.cfg.HotspotPass)
+		return WiFiCode(a.cfg.HotspotSSID, a.cfg.HotspotPass)
 	}
-	v.Set("key", a.cfg.Identity.ClaimKey)
-	// Keep the documented parameter order: id, ssid, pass, key.
-	q := "id=" + url.QueryEscape(v.Get("id"))
-	if withHotspot {
-		q += "&ssid=" + url.QueryEscape(v.Get("ssid")) + "&pass=" + url.QueryEscape(v.Get("pass"))
-	}
-	q += "&key=" + url.QueryEscape(v.Get("key"))
-	return "frames://setup?" + q
+	return "frames://setup?id=" + url.QueryEscape(a.cfg.Identity.FrameID) + "&key=" + url.QueryEscape(a.cfg.Identity.ClaimKey)
+}
+
+// WiFiCode is the WIFI: QR payload phones' cameras join networks from.
+func WiFiCode(ssid, pass string) string {
+	esc := strings.NewReplacer(`\`, `\\`, `;`, `\;`, `,`, `\,`, `:`, `\:`, `"`, `\"`)
+	return "WIFI:T:WPA;S:" + esc.Replace(ssid) + ";P:" + esc.Replace(pass) + ";;"
 }
 
 // reportStanding tells the server, through a "turned" event, which way the photos are showing
@@ -990,7 +1010,7 @@ func (a *Agent) render() {
 		}
 	case a.prov.Mode == provision.Setup:
 		rot = setupR
-		s := render.SetupScreen{QR: a.setupQR(true), Title: "Set up this frame", Body: "Open the Frames app on your iPhone and scan this code.", Foot: a.cfg.HotspotSSID, Error: a.prov.LastError}
+		s := render.SetupScreen{QR: a.setupQR(true), Title: "Set up this frame", Body: "Scan this code with your phone's camera to connect the frame to Wi-Fi.", Foot: a.cfg.HotspotSSID, Error: a.prov.LastError}
 		sig, draw = "setup:"+a.prov.LastError, func() *image.RGBA { return render.Setup(sw, sh, s) }
 	case a.prov.Mode == provision.Connecting:
 		rot = setupR

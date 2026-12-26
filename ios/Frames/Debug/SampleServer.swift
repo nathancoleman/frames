@@ -436,6 +436,7 @@ enum SamplePhotoArt {
 
 /// Setup over a pretend hotspot, so the add-frame flow can be walked through in sample mode.
 struct SampleSetupClient: FrameSetupClienting {
+    func frameKeys() async throws -> FrameKeys { FrameKeys(frameId: "SAMPLEFRAME7Q2CX", claimKey: "SAMPLEKEYAAAABBBBCCCCDDDD2") }
     func info() async throws -> SetupInfo { SetupInfo(frameId: "SAMPLEFRAME7Q2CX", model: "FR-10", screen: Screen(width: 1280, height: 800), mode: "setup") }
     func networks() async throws -> [SetupNetwork] {
         try await Task.sleep(for: .seconds(1))

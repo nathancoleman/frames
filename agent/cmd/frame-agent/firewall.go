@@ -54,6 +54,7 @@ func followServer(ctx context.Context, host, dataDir string, logf func(string, .
 	}
 	out, err := exec.CommandContext(ctx, "/system/bin/sh", script).CombinedOutput()
 	logf("firewall: server moved from %q to %q: %s", have, strings.Join(want, " "), strings.TrimSpace(string(out)))
+	openPortal(logf) // an older firewall.sh doesn't open the setup page
 	return err
 }
 
@@ -84,5 +85,17 @@ func followServerEvery(ctx context.Context, host, dataDir string, every time.Dur
 			return
 		case <-time.After(every):
 		}
+	}
+}
+
+// openPortal lets phones on the setup hotspot reach the setup page on port 80. install.sh's
+// firewall.sh allows it since build 47; frames installed earlier get the rule here.
+func openPortal(logf func(string, ...any)) {
+	rule := []string{"frames_in", "-s", "192.168.43.0/24", "-p", "tcp", "--dport", "80", "-j", "ACCEPT"}
+	if exec.Command("iptables", append([]string{"-w", "-C"}, rule...)...).Run() == nil {
+		return
+	}
+	if out, err := exec.Command("iptables", append([]string{"-w", "-I"}, rule...)...).CombinedOutput(); err != nil {
+		logf("firewall: setup page: %v %s", err, strings.TrimSpace(string(out)))
 	}
 }

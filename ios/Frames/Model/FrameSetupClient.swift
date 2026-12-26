@@ -1,6 +1,8 @@
 import Foundation
 
-/// What a frame's setup QR code holds. A new frame shows
+/// What a frame's setup QR code holds (docs/api.md, section 3). A frame in setup shows a standard
+/// Wi-Fi code for its hotspot, `WIFI:T:WPA;S:Frame-XXXX;P:<passphrase>;;`: the frame's id and
+/// claim key come from the frame once the iPhone has joined it. Older frames showed
 /// `frames://setup?id=<frameId>&ssid=<hotspot ssid>&pass=<hotspot passphrase>&key=<claimKey>`.
 /// A frame that's already online but was removed from its household shows
 /// `frames://setup?id=<frameId>&key=<claimKey>`: no hotspot, so the app claims it directly.
@@ -10,10 +12,13 @@ struct SetupCode: Hashable, Sendable {
         var passphrase: String
     }
 
-    /// 16 base32 characters, kept as scanned.
+    /// 16 base32 characters, kept as scanned. Empty for a Wi-Fi code until the frame says.
     var frameId: String
-    /// 26 base32 characters with no padding, kept as scanned.
+    /// 26 base32 characters with no padding, kept as scanned. Empty like `frameId`.
     var claimKey: String
+
+    /// False for a Wi-Fi code: ask the frame for its id and claim key after joining its hotspot.
+    var knowsFrame: Bool { !frameId.isEmpty }
     /// Nil for a frame that's already online: skip the Wi-Fi steps.
     var hotspot: Hotspot?
 
@@ -37,6 +42,14 @@ struct SetupCode: Hashable, Sendable {
 
     init(_ text: String) throws {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.uppercased().hasPrefix("WIFI:") {
+            let fields = Self.wifiFields(String(trimmed.dropFirst(5)))
+            guard let ssid = fields["S"], ssid.hasPrefix("Frame-"), let pass = fields["P"], !pass.isEmpty else {
+                throw ParseError.notASetupCode // some other network's code
+            }
+            self.init(frameId: "", claimKey: "", hotspot: Hotspot(ssid: ssid, passphrase: pass))
+            return
+        }
         guard let comps = URLComponents(string: trimmed),
               comps.scheme?.lowercased() == "frames",
               comps.host?.lowercased() == "setup" else { throw ParseError.notASetupCode }
@@ -52,6 +65,33 @@ struct SetupCode: Hashable, Sendable {
         case (nil, nil): self.init(frameId: id, claimKey: key)
         default: throw ParseError.notASetupCode // half a hotspot
         }
+    }
+
+    /// The fields of a `WIFI:` code: `K:value;` pairs, with `\` escaping `\ ; , : "`.
+    static func wifiFields(_ body: String) -> [String: String] {
+        var fields: [String: String] = [:]
+        var key: String?
+        var current = ""
+        var escaped = false
+        for ch in body {
+            if escaped {
+                current.append(ch)
+                escaped = false
+            } else if ch == "\\" {
+                escaped = true
+            } else if ch == ":" && key == nil {
+                key = current.uppercased()
+                current = ""
+            } else if ch == ";" {
+                if let key { fields[key] = current }
+                key = nil
+                current = ""
+            } else {
+                current.append(ch)
+            }
+        }
+        if let key { fields[key] = current }
+        return fields
     }
 
     static let frameIdLength = 16
@@ -83,7 +123,15 @@ struct SetupStatus: Codable, Hashable, Sendable {
 }
 
 /// The frame's own setup API, reachable only while this iPhone is on the frame's hotspot.
+/// The frame's id and claim key, which it tells phones on its hotspot.
+struct FrameKeys: Codable, Hashable, Sendable {
+    var frameId: String
+    var claimKey: String
+}
+
 protocol FrameSetupClienting: Sendable {
+    /// Needs no claim key: it's how the app learns it from a Wi-Fi code.
+    func frameKeys() async throws -> FrameKeys
     func info() async throws -> SetupInfo
     func networks() async throws -> [SetupNetwork]
     func sendWifi(ssid: String, password: String) async throws
@@ -106,6 +154,22 @@ struct FrameSetupClient: FrameSetupClienting {
 
     var baseURL: URL = Self.defaultBaseURL
     var claimKey: String
+
+    /// The setup page, where the frame tells its id and claim key: port 80 on the hotspot, the
+    /// next port up on a dev frame.
+    var portalURL: URL {
+        guard var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return baseURL }
+        comps.port = baseURL == Self.hotspotURL ? nil : (comps.port ?? 80) + 1
+        return comps.url ?? baseURL
+    }
+
+    func frameKeys() async throws -> FrameKeys {
+        var req = URLRequest(url: portalURL.appendingPathComponent("/portal/frame"))
+        req.httpMethod = "GET"
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw APIError.invalidResponse }
+        return try JSON.decoder.decode(FrameKeys.self, from: data)
+    }
     var session: URLSession = Self.session
 
     private static let session: URLSession = {

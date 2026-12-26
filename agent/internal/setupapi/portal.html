@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Connect this frame to Wi-Fi</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f2ee; --card: #ffffff; --ink: #1c1b19; --muted: #6b6760; --line: #e3dfd8;
+    --accent: #2f5fd0; --accent-ink: #ffffff; --bad: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121315; --card: #1d1f22; --ink: #f1efea; --muted: #a29e96; --line: #2c2f33;
+            --accent: #7fa2ff; --accent-ink: #0b1020; --bad: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         padding: max(20px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom)); }
+  main { max-width: 460px; margin: 0 auto; }
+  h1 { font-size: 28px; line-height: 1.15; margin: 8px 0 8px; letter-spacing: -0.01em; }
+  p { margin: 0 0 14px; }
+  .muted { color: var(--muted); }
+  .error { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad);
+           border-radius: 12px; padding: 12px 14px; margin: 0 0 16px; }
+  .list { background: var(--card); border-radius: 16px; overflow: hidden; margin: 8px 0 12px;
+          border: 1px solid var(--line); }
+  .net { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; border: 0;
+         background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .net + .net { border-top: 1px solid var(--line); }
+  .net:active { background: var(--line); }
+  .net .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
+  .bars i { width: 3px; background: var(--muted); border-radius: 1px; opacity: .3; }
+  .bars i.on { opacity: 1; }
+  .lock { color: var(--muted); font-size: 13px; }
+  label { display: block; font-size: 15px; color: var(--muted); margin: 14px 0 6px; }
+  input { width: 100%; font: inherit; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line);
+          background: var(--card); color: var(--ink); }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 15px; color: var(--muted); }
+  .row input { width: auto; }
+  button.primary { width: 100%; margin-top: 18px; padding: 15px; border: 0; border-radius: 14px;
+                   background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+  button.primary:disabled { opacity: .45; }
+  .links { display: flex; justify-content: space-between; }
+  button.link { border: 0; background: none; color: var(--accent); font: inherit; padding: 10px 0; cursor: pointer; }
+  .spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line);
+             border-top-color: var(--accent); animation: spin .8s linear infinite; display: inline-block; vertical-align: -5px; margin-right: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <section id="pick">
+    <h1>Connect this frame to Wi‑Fi</h1>
+    <p class="error" id="lastError" hidden></p>
+    <p class="muted">Choose the Wi‑Fi the frame should use. It works with 2.4 GHz networks.</p>
+    <p id="loading" class="muted"><span class="spinner"></span>Looking for networks…</p>
+    <div class="list" id="networks" hidden></div>
+    <div class="links">
+      <button class="link" id="other" type="button">Other network…</button>
+      <button class="link" id="rescan" type="button" hidden>Look again</button>
+    </div>
+  </section>
+
+  <form id="join" hidden>
+    <button class="link" id="back" type="button">‹ Networks</button>
+    <h1 id="joinTitle">Join Wi-Fi</h1>
+    <div id="ssidField" hidden>
+      <label for="ssid">Network name</label>
+      <input id="ssid" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+    </div>
+    <div id="passField">
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <div class="row"><input id="show" type="checkbox"><label for="show" style="margin:0">Show password</label></div>
+    </div>
+    <p class="error" id="formError" hidden></p>
+    <button class="primary" id="submit" type="submit">Connect</button>
+  </form>
+
+  <section id="sent" hidden>
+    <h1>Connecting…</h1>
+    <p id="sentText"></p>
+    <p class="muted">Your phone will leave the frame's network now. When the frame starts showing photos, it's online and you're done.</p>
+    <p class="muted">If the frame shows its setup code again, it couldn't connect: scan the code again and you'll see why.</p>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let chosen = null; // {ssid, secure} or null for "other"
+
+  function bars(signal) {
+    const n = Math.max(1, Math.min(4, signal | 0));
+    return '<span class="bars" aria-hidden="true">' +
+      [6, 9, 12, 14].map((h, i) => `<i style="height:${h}px" class="${i < n ? 'on' : ''}"></i>`).join('') + '</span>';
+  }
+
+  function strongestFirst(list) {
+    const best = new Map();
+    for (const n of list) {
+      if (!n.ssid) continue;
+      const seen = best.get(n.ssid);
+      if (!seen || seen.signal < n.signal) best.set(n.ssid, n);
+    }
+    return [...best.values()].sort((a, b) => b.signal - a.signal || a.ssid.localeCompare(b.ssid));
+  }
+
+  async function load() {
+    $('loading').hidden = false;
+    $('networks').hidden = true;
+    $('rescan').hidden = true;
+    try {
+      const st = await (await fetch('/portal/status', { cache: 'no-store' })).json();
+      if (st.lastError) { $('lastError').textContent = st.lastError; $('lastError').hidden = false; }
+    } catch (_) {}
+    try {
+      const res = await fetch('/portal/networks', { cache: 'no-store' });
+      const nets = strongestFirst((await res.json()).networks || []);
+      const box = $('networks');
+      box.innerHTML = '';
+      for (const n of nets) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'net';
+        b.innerHTML = `<span class="name"></span>${n.secure ? '<span class="lock">🔒</span>' : ''}${bars(n.signal)}`;
+        b.querySelector('.name').textContent = n.ssid;
+        b.addEventListener('click', () => choose(n));
+        box.appendChild(b);
+      }
+      box.hidden = nets.length === 0;
+      if (nets.length === 0) $('loading').textContent = "The frame didn't find any 2.4 GHz networks. Use Other network, or move it closer to the router.";
+      else $('loading').hidden = true;
+    } catch (_) {
+      $('loading').textContent = "Couldn't reach the frame. Check that your phone is still on the frame's Wi-Fi.";
+    }
+    $('rescan').hidden = false;
+  }
+
+  function choose(n) {
+    chosen = n;
+    $('pick').hidden = true;
+    $('join').hidden = false;
+    $('formError').hidden = true;
+    $('ssidField').hidden = !!n;
+    $('passField').hidden = !!n && !n.secure;
+    $('joinTitle').textContent = n ? n.ssid : 'Other network';
+    $('password').value = '';
+    validate();
+    setTimeout(() => (n ? (n.secure ? $('password') : null) : $('ssid'))?.focus(), 50);
+  }
+
+  function target() {
+    const ssid = chosen ? chosen.ssid : $('ssid').value.trim();
+    const secure = chosen ? chosen.secure : true;
+    return { ssid, secure, password: secure ? $('password').value : '' };
+  }
+
+  function validate() {
+    const t = target();
+    $('submit').disabled = !t.ssid || (t.secure && t.password.length < 8 && !(chosen === null && t.password.length === 0));
+  }
+
+  $('other').addEventListener('click', () => choose(null));
+  $('rescan').addEventListener('click', load);
+  $('back').addEventListener('click', () => { $('join').hidden = true; $('pick').hidden = false; });
+  $('ssid').addEventListener('input', validate);
+  $('password').addEventListener('input', validate);
+  $('show').addEventListener('change', (e) => { $('password').type = e.target.checked ? 'text' : 'password'; });
+
+  $('join').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const t = target();
+    $('submit').disabled = true;
+    $('submit').textContent = 'Sending…';
+    try {
+      const res = await fetch('/portal/wifi', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ssid: t.ssid, password: t.password }),
+      });
+      if (res.status !== 202) {
+        let msg = "The frame didn't take that. Try again.";
+        try { msg = (await res.json()).error || msg; } catch (_) {}
+        throw new Error(msg);
+      }
+      $('join').hidden = true;
+      $('sent').hidden = false;
+      $('sentText').textContent = `The frame is joining “${t.ssid}”.`;
+    } catch (err) {
+      $('formError').textContent = err.message || "Couldn't reach the frame. Check that your phone is still on the frame's Wi-Fi.";
+      $('formError').hidden = false;
+      $('submit').textContent = 'Connect';
+      validate();
+    }
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>
