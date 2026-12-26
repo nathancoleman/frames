@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish a frame agent build for every frame to update to. Builds from a clean, committed tree,
 # signs it with ~/.config/frames/update-key (frames-sign -genkey made it), and copies it to the
-# server's releases folder. Frames check about every hour, verify the signature against the
+# server's releases folder. Frames check every 30 minutes, verify the signature against the
 # key built into them, and install when they're quiet (asleep, or 3-4 AM).
 #
 #   deploy/release.sh
@@ -37,4 +37,4 @@ COPYFILE_DISABLE=1 tar -C "$out" -czf - "frame-agent-$build" |
 remote "umask 077 && cat > $release_dir/latest.json.tmp && mv $release_dir/latest.json.tmp $release_dir/latest.json" < "$out/latest.json"
 # Keep the last three builds.
 remote "cd $release_dir && ls -1t frame-agent-* | tail -n +4 | xargs -r rm -f"
-echo "Released build $build ($version). Frames download it within about an hour and install it when they're quiet."
+echo "Released build $build ($version). Frames download it within 30 minutes and install it when they're quiet."

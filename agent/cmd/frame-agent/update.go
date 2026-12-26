@@ -14,10 +14,13 @@ import (
 // build is the release number (git rev-list --count), set by the Makefile; updates only go up.
 var build = "0"
 
+// checkEvery is how often a frame asks the server for a newer build.
+const checkEvery = 30 * time.Minute
+
 func buildNumber() int { n, _ := strconv.Atoi(build); return n }
 
 // selfUpdate checks the server for a newer signed build 10 minutes after start and every
-// hour. A build that verifies is staged next to the binary and installed when quiet() says
+// 30 minutes. A build that verifies is staged next to the binary and installed when quiet() says
 // nobody's watching: the old binary is kept as .prev (boot.sh goes back to it if the new one
 // keeps crashing) and the agent stops, for boot.sh to start the new one.
 func selfUpdate(ctx context.Context, c *api.Client, quiet func() bool, restart func(), logf func(string, ...any)) {
@@ -41,11 +44,11 @@ func selfUpdate(ctx context.Context, c *api.Client, quiet func() bool, restart f
 			return
 		case <-time.After(wait):
 		}
-		wait = time.Hour
+		wait = checkEvery
 		rel, err := c.CheckUpdate(ctx, have)
 		if err != nil {
 			logf("update: %v", err)
-			wait = time.Hour
+			wait = checkEvery
 			continue
 		}
 		if rel == nil {
@@ -57,13 +60,13 @@ func selfUpdate(ctx context.Context, c *api.Client, quiet func() bool, restart f
 		}
 		if err != nil {
 			logf("update: build %d refused: %v", rel.Build, err)
-			wait = time.Hour
+			wait = checkEvery
 			continue
 		}
 		staged := exe + ".new"
 		if err := writeSync(staged, data); err != nil {
 			logf("update: %v", err)
-			wait = time.Hour
+			wait = checkEvery
 			continue
 		}
 		logf("update: build %d (%s) verified; installing when the frame is quiet", rel.Build, rel.Version)
